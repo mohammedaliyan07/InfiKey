@@ -179,16 +179,6 @@ class InfiKeyService : InputMethodService(),
                 (pkg.isNotEmpty() && pkg in prefs.safeApps)
             inputLogic.incognito = protectedField
 
-            // per-app memory: restore language automatically
-            if (prefs.perAppAuto && pkg.isNotEmpty()) {
-                Global.perApp.get(pkg)?.let { mem ->
-                    if (mem.layoutId != prefs.activeLayoutId) {
-                        prefs.activeLayoutId = mem.layoutId
-                        Global.suggestions.loadForLayout(mem.layoutId)
-                        applyLayout(mem.layoutId)
-                    }
-                }
-            }
             Global.suggestions.loadForLayout(prefs.activeLayoutId)
 
             // dedicated number pad (#15): swap in the keypad for numeric fields
@@ -294,28 +284,32 @@ class InfiKeyService : InputMethodService(),
             }
             else -> Unit
         }
-        // remember language per app as soon as the user switches — but only
-        // when it actually changed: per-app memory is JSON on disk, writing it
-        // on every single keypress caused avoidable main-thread IO
-        val pkg = currentInputEditorInfo?.packageName?.toString().orEmpty()
-        if (pkg.isNotEmpty()) {
-            val snapshot = pkg to prefs.activeLayoutId
-            if (lastRememberedApp != snapshot) {
-                Global.perApp.remember(pkg, prefs.activeLayoutId)
-                lastRememberedApp = snapshot
-            }
-        }
     }
-
-    private var lastRememberedApp: Pair<String, String>? = null
 
     private fun handleChar(output: String) {
         when (output) {
             "globe" -> cycleLayout()
             else -> {
                 var out = output
+                // a single char that never lives INSIDE a word ends the word
+                // first — the old path appended the period into the composing
+                // buffer, so "hello." sat as one blob: the next letter rode
+                // after the dot ("hello.T"), and autocorrect / suggestion
+                // chips then "corrected" the whole thing — the reported bug
+                // where a typed full stop vanished into a letter/word
+                if (out.length == 1 && !out[0].joinsWord()) {
+                    inputLogic.commitCurrentWord(out) // corrected word + the punctuation
+                    updateSuggestions()
+                    return
+                }
+                // multi-char outputs (markdown "1. ", "```", "|---|") commit directly
+                if (out.length > 1) {
+                    inputLogic.commitString(out)
+                    updateSuggestions()
+                    return
+                }
                 // smart shift: auto-capitalise sentence starts (#5)
-                if (prefs.autoCaps && out.length == 1 && out[0].isLowerCase() &&
+                if (prefs.autoCaps && out[0].isLowerCase() &&
                     inputLogic.shouldAutoCap() && !shiftOn && !capsLocked
                 ) {
                     out = out.uppercase()
@@ -335,6 +329,12 @@ class InfiKeyService : InputMethodService(),
         }
     }
 
+    /** Word-internal chars keep composing; everything else ends the word.
+     *  Apostrophe (don't), hyphen (well-known) and the calculator aliases
+     *  (+ - * / % =) all belong inside the buffer. */
+    private fun Char.joinsWord(): Boolean =
+        isLetterOrDigit() || this == '\'' || this in "+-*/%="
+
     private fun handleShift() {
         val now = System.currentTimeMillis()
         if (now - lastShiftTap < 350 && prefs.feature("caps_lock")) {
@@ -346,7 +346,20 @@ class InfiKeyService : InputMethodService(),
         }
         if (!shiftOn) selAnchor = -1
         lastShiftTap = now
-        keyboardView?.setCapsState(shiftOn, capsLocked)
+        syncCaps()
+    }
+
+    /** The ⇧ arrow must reflect AUTO caps too (#6a): capitalisation happened
+     *  silently before, so the key showed no state at sentence starts. When
+     *  a capital is pending the arrow lights up (and letter keys render
+     *  uppercase, like GBoard) until the letter lands. */
+    private var autoCapPending = false
+
+    private fun syncCaps() {
+        autoCapPending = prefs.autoCaps && !shiftOn && !capsLocked &&
+            inputLogic.composingText().isEmpty() &&
+            currentInputConnection != null && inputLogic.shouldAutoCap()
+        keyboardView?.setCapsState(shiftOn || autoCapPending, capsLocked)
     }
 
     private fun handleSpace() {
@@ -476,6 +489,7 @@ class InfiKeyService : InputMethodService(),
     // ---- suggestions ----
 
     private fun updateSuggestions() {
+        syncCaps() // keep the shift indicator honest on every key event
         val bar = suggestionBar ?: return
         val word = inputLogic.composingText()
         val list = Global.suggestions.suggest(word, inputLogic.previousWord(), 3)
@@ -490,10 +504,15 @@ class InfiKeyService : InputMethodService(),
         val chip = contextChips.firstOrNull { it.first == label } ?: return
         when {
             label.startsWith("↺") -> {
-                val chunk = inputLogic.popUndo()
+                val chunk = inputLogic.undo()
                 if (chunk != null) {
-                    inputLogic.commitString(chunk)
                     android.widget.Toast.makeText(this, "Restored: $chunk", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            label.startsWith("↻") -> {
+                val chunk = inputLogic.redo()
+                if (chunk != null) {
+                    android.widget.Toast.makeText(this, "Deleted: $chunk", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
             label.startsWith("⇄") -> {
@@ -557,8 +576,9 @@ class InfiKeyService : InputMethodService(),
                 }
             }
         }
-        if (prefs.feature("undo_stack") && inputLogic.undoAvailable() && word.isEmpty()) {
-            chips.add("↺ undo" to null)
+        if (prefs.feature("undo_stack") && word.isEmpty()) {
+            if (inputLogic.undoAvailable()) chips.add("↺ undo" to null)
+            if (inputLogic.redoAvailable()) chips.add("↻ redo" to null)
         }
         if (word.isEmpty() && !protected) {
             if (prefs.feature("date_chips")) {
