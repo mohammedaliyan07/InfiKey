@@ -132,7 +132,8 @@ class CloudEngine(private val endpoint: CloudEndpoint) : AiEngine {
 
     // #4: allow cleartext only for localhost and private ranges (Ollama / LM Studio on LAN).
     // Anything else must use https, otherwise the bearer key and field text travel in the clear.
-    private fun requireCleartextSafe(baseUrl: String) {
+    // internal (not private) so the guard itself is unit-testable.
+    internal fun requireCleartextSafe(baseUrl: String) {
         val u = try { URL(baseUrl.trim()) } catch (e: Exception) { return }
         if (u.protocol.equals("https", ignoreCase = true)) return
         if (!u.protocol.equals("http", ignoreCase = true)) return
