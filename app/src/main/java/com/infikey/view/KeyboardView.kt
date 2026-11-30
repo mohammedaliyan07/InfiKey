@@ -74,6 +74,15 @@ class KeyboardView(context: Context) : View(context) {
     private val bgClipPath = Path()
     private val fullRect = RectF()
 
+    // cached BlurMaskFilters: the neumorphic shadow, press glow and idle glow
+    // each built a fresh filter per key per frame (~30 keys × 60 fps ≈ 1 800
+    // native allocations/s) — enough GC churn to stutter typing even after the
+    // software layer was removed. Density never changes for a live view, so
+    // the radii repeat forever and three cached filters cover every path.
+    private val blurFilters = HashMap<Float, BlurMaskFilter>()
+    private fun blur(radiusPx: Float): BlurMaskFilter =
+        blurFilters.getOrPut(radiusPx) { BlurMaskFilter(radiusPx, BlurMaskFilter.Blur.NORMAL) }
+
     private var rippleKey: com.infikey.layout.Key? = null
     private var rippleAlpha = 0f
 
@@ -318,7 +327,7 @@ class KeyboardView(context: Context) : View(context) {
             // soft neumorphic shadow (#71) — togglable flat rendering
             if (prefs.feature("neumorphic")) {
                 shadowPaint.color = base
-                shadowPaint.maskFilter = BlurMaskFilter(d * 3f, BlurMaskFilter.Blur.NORMAL)
+                shadowPaint.maskFilter = blur(d * 3f)
                 canvas.drawRoundRect(rect, radius, radius, shadowPaint)
             }
             canvas.drawRoundRect(rect, radius, radius, fill)
@@ -332,7 +341,7 @@ class KeyboardView(context: Context) : View(context) {
                 when (prefs.pressAnim) {
                     "glow", "bounce" -> {
                         ripplePaint.color = withAlpha(theme.accent, rippleAlpha)
-                        ripplePaint.maskFilter = BlurMaskFilter(d * 9f, BlurMaskFilter.Blur.NORMAL)
+                        ripplePaint.maskFilter = blur(d * 9f)
                     }
                     "retro" -> {
                         ripplePaint.color = withAlpha(theme.accent2, 0.85f)
@@ -385,10 +394,10 @@ class KeyboardView(context: Context) : View(context) {
         val breathe = ((idleMs % 2400) / 2400f)
         val pulse = 0.5f - 0.5f * kotlin.math.cos(breathe * 2f * Math.PI.toFloat())
         shadowPaint.color = withAlpha(theme.accent, (0.10f + 0.10f * pulse))
-        shadowPaint.maskFilter = BlurMaskFilter(d * 10f, BlurMaskFilter.Blur.NORMAL)
+        shadowPaint.maskFilter = blur(d * 10f)
         fullRect.set(0f, 0f, width.toFloat(), height.toFloat())
         canvas.drawRoundRect(fullRect, radius, radius, shadowPaint)
-        shadowPaint.maskFilter = BlurMaskFilter(d * 3f, BlurMaskFilter.Blur.NORMAL)
+        shadowPaint.maskFilter = blur(d * 3f)
         postInvalidateOnAnimation()
     }
 
@@ -445,6 +454,7 @@ class KeyboardView(context: Context) : View(context) {
         bgCache?.recycle()
         bgCache = null
         bgCacheKey = null
+        blurFilters.clear()
         stopRepeat()
         super.onDetachedFromWindow()
     }
