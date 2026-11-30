@@ -30,6 +30,33 @@ class SuggestionEngine(private val context: Context) {
             "urdu" to "ur"
         )
         private const val MAX_DICT = 60_000
+
+        // #10: cap unbounded learned structures so a long-lived IME process
+        // doesn't grow memory forever. Ceiling: simple LRU eviction by insertion
+        // order; upgrade: persist + evict by frequency.
+        private const val MAX_USER_WORDS = 5_000
+        private const val MAX_BIGRAM_KEYS = 2_000
+
+        /** True when b differs from a by exactly one substitution, insertion or deletion. */
+        fun dist1(a: String, b: String): Boolean {
+            if (a == b) return false
+            if (a.length == b.length) {
+                var diff = 0
+                for (i in a.indices) if (a[i] != b[i] && ++diff > 1) return false
+                return diff == 1
+            }
+            val (shorter, longer) = if (a.length < b.length) a to b else b to a
+            if (longer.length - shorter.length != 1) return false
+            var i = 0
+            var j = 0
+            var skipped = false
+            while (i < shorter.length && j < longer.length) {
+                if (shorter[i] == longer[j]) { i++; j++ }
+                else if (!skipped) { skipped = true; j++ }
+                else return false
+            }
+            return true
+        }
     }
 
     data class Entry(val word: String, val freq: Int)
@@ -41,11 +68,9 @@ class SuggestionEngine(private val context: Context) {
     private val bigrams = LinkedHashMap<String, MutableList<Pair<String, Int>>>() // "a b" → [(next, count)]
     private val userWords = LinkedHashMap<String, Int>()
 
-    // #10: cap unbounded learned structures so a long-lived IME process
-    // doesn't grow memory forever. Ceiling: simple LRU eviction by insertion
-    // order; upgrade: persist + evict by frequency.
-    private const val MAX_USER_WORDS = 5_000
-    private const val MAX_BIGRAM_KEYS = 2_000
+    /** word → correction (null = none found). correct() runs on the UI thread
+     *  per committed word — without the cache every unknown word rescans. */
+    private val correctCache = HashMap<String, String?>()
 
     fun currentLang() = lang
 
@@ -155,41 +180,30 @@ class SuggestionEngine(private val context: Context) {
         }
     }
 
-    /** Minimal edit-distance-1 correction against the dictionary. */
+    /** Minimal edit-distance-1 correction. Cached and budget-capped: the
+     *  caller runs on the UI thread per committed word. */
     fun correct(word: String): String? {
         if (word.isEmpty() || knows(word)) return null
+        if (correctCache.containsKey(word)) return correctCache[word]
         val w = word.lowercase()
         val len = w.length
         var best: Pair<String, Int>? = null
+        // scan budget: dist1 over all 60 000 entries per word janks typing;
+        // budget keeps the worst case bounded, the cache removes repeats
+        var budget = 15_000
         synchronized(words) {
             for ((cand, f) in words) {
+                if (--budget <= 0) break
                 if (kotlin.math.abs(cand.length - len) > 1) continue
                 if (dist1(w, cand)) {
                     if (best == null || f > best!!.second) best = cand to f
                 }
             }
         }
-        return best?.first
-    }
-
-    private fun dist1(a: String, b: String): Boolean {
-        if (a == b) return false
-        if (a.length == b.length) {
-            var diff = 0
-            for (i in a.indices) if (a[i] != b[i] && ++diff > 1) return false
-            return diff == 1
-        }
-        val (shorter, longer) = if (a.length < b.length) a to b else b to a
-        if (longer.length - shorter.length != 1) return false
-        var i = 0
-        var j = 0
-        var skipped = false
-        while (i < shorter.length && j < longer.length) {
-            if (shorter[i] == longer[j]) { i++; j++ }
-            else if (!skipped) { skipped = true; j++ }
-            else return false
-        }
-        return true
+        val fix = best?.first
+        if (correctCache.size > 256) correctCache.remove(correctCache.keys.first())
+        correctCache[word] = fix
+        return fix
     }
 
     /** Learn a bigram from committed text for next-word prediction. */
