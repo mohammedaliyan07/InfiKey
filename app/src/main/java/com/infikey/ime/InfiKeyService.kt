@@ -321,6 +321,15 @@ class InfiKeyService : InputMethodService(),
                     out = out.uppercase()
                 }
                 inputLogic.appendLetter(out)
+                // KeyboardView auto-unshifts after a shifted letter (fireKey)
+                // and popup picks never unshift at all — mirror the reset here
+                // or the service's stale shiftOn=true silently disabled smart
+                // auto-caps: after any shift-typed letter the next sentence
+                // start stayed lowercase until shift was tapped again
+                if (shiftOn && !capsLocked) {
+                    shiftOn = false
+                    keyboardView?.setCapsState(false, capsLocked)
+                }
                 updateSuggestions()
             }
         }
