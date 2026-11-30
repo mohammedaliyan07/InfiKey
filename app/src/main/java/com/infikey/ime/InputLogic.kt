@@ -80,9 +80,35 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
         ic?.commitText(text, 1)
     }
 
+    /** What the field actually displays for the current composing buffer
+     *  (raw latin, or the transliteration preview of a different length). */
+    private fun composingInField(): String =
+        if (translitActive()) Transliteration.translate(composing.toString(), prefs.translitLang)
+        else composing.toString()
+
+    /**
+     * The field can change behind our back: chat apps wipe the text box the
+     * moment a message is sent, so the composing span vanishes while our
+     * buffer still holds the word — the NEXT keystroke then setComposingText()
+     * wrote the whole PREVIOUS message back into the field ("sent Hi, typing
+     * the next message resurrected Hi"). When the text right before the
+     * cursor no longer matches what we believe we are composing, drop the
+     * stale buffer instead of writing it back. Returns true when dropped.
+     */
+    fun resyncStale(): Boolean {
+        if (composing.isEmpty()) return false
+        val inField = composingInField()
+        val before = ic?.getTextBeforeCursor(inField.length, 0)?.toString().orEmpty()
+        if (before == inField) return false
+        composing.clear()
+        prevWord = null
+        return true
+    }
+
     /** A letter key was pressed. */
     fun appendLetter(c: String) {
         if (ic == null) return
+        resyncStale() // a wiped field must not resurrect the last message
         if (composing.length >= MAX_COMPOSING) {
             finishComposing()
         }
@@ -106,6 +132,7 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
     /** Space / punctuation ends the current word: applies autocorrect + translit commit. */
     fun commitCurrentWord(replacement: String = " ") {
         val conn = ic ?: return
+        resyncStale()
         val raw = composing.toString()
         if (raw.isEmpty()) {
             ic?.commitText(replacement, 1)
@@ -123,7 +150,7 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
         // the final word once — finishComposing alone left the raw text in the
         // field and the commit appended the corrected word AGAIN: every word
         // was written doubled.
-        val inField = if (translitActive()) Transliteration.translate(raw, prefs.translitLang) else raw
+        val inField = composingInField()
         conn.finishComposingText()
         val shown = conn.getTextBeforeCursor(inField.length, 0)?.toString().orEmpty()
         if (shown == inField) conn.deleteSurroundingText(inField.length, 0)
@@ -144,7 +171,7 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
     /** Smart backspace: kill composing char first, else delete one grapheme cluster. */
     fun backspace() {
         val conn = ic ?: return
-        if (composing.isNotEmpty()) {
+        if (composing.isNotEmpty() && !resyncStale()) {
             composing.deleteCharAt(composing.length - 1)
             setComposing(composing.toString()) // keep the translit preview, not raw latin
             return
@@ -159,6 +186,7 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
 
     fun deleteWord() {
         val conn = ic ?: return
+        resyncStale()
         if (composing.isNotEmpty()) {
             pushUndo(composing.toString())
             composing.clear()
@@ -191,14 +219,13 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
     /** Accepts a suggestion, replacing the composing word. */
     fun acceptSuggestion(word: String) {
         val conn = ic ?: return
+        resyncStale()
         if (composing.isNotEmpty()) {
             // remove exactly what the region displayed — raw latin or the
             // translit preview (different lengths); a blind
             // deleteSurroundingText(composing.length) ate a char of the
             // previous word in translit mode
-            val inField = if (translitActive())
-                Transliteration.translate(composing.toString(), prefs.translitLang)
-            else composing.toString()
+            val inField = composingInField()
             conn.finishComposingText()
             val shown = conn.getTextBeforeCursor(inField.length, 0)?.toString().orEmpty()
             if (shown == inField) conn.deleteSurroundingText(inField.length, 0)
