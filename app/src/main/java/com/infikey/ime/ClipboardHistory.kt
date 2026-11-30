@@ -14,6 +14,14 @@ class ClipboardHistory(context: Context) {
         const val TAG = "ClipboardHistory"
         private const val MAX_UNPINNED = 30
         private const val MAX_TEXT = 20_000
+
+        /**
+         * Heuristic for passwords / OTPs / tokens. Such copies are shown
+         * nowhere and never persisted (they live in RAM until evicted).
+         */
+        fun isSensitiveText(text: String) =
+            text.contains("password", true) || text.contains("otp", true) ||
+                text.contains("token", true) || Regex("\\b\\d{4}[ -]?\\d{4}").containsMatchIn(text.take(24))
     }
 
     data class Entry(
@@ -22,9 +30,7 @@ class ClipboardHistory(context: Context) {
         val pinned: Boolean = false
     ) {
         fun preview(): String = text.take(120).replace('\n', ' ')
-        fun isSensitive() =
-            text.contains("password", true) || text.contains("otp", true) ||
-                text.contains("token", true) || Regex("\\b\\d{4}[ -]?\\d{4}").containsMatchIn(text.take(24))
+        fun isSensitive() = isSensitiveText(text)
     }
 
     private val appContext = context.applicationContext
@@ -53,7 +59,10 @@ class ClipboardHistory(context: Context) {
     private fun persist() {
         runCatching {
             val arr = org.json.JSONArray()
-            entries.take(40).forEach { e ->
+            // sensitive entries (passwords/OTPs/tokens) live in RAM only —
+            // they must never reach disk, not even on the next non-sensitive
+            // copy that triggers this rewrite
+            entries.filterNot { it.isSensitive() }.take(40).forEach { e ->
                 arr.put(org.json.JSONObject().put("t", e.text).put("time", e.timeMs).put("pinned", e.pinned))
             }
             sp.edit().putString("clipboard_history", arr.toString()).apply()
