@@ -1,13 +1,10 @@
 package com.infikey.settings
 
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.fragment.app.FragmentActivity
@@ -30,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.infikey.Global
-import com.infikey.ai.AiRouter
 import com.infikey.ai.CloudEndpoint
 import com.infikey.ai.DefaultModel
 import com.infikey.ai.EndpointStore
@@ -50,6 +46,17 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Global.init(applicationContext as com.infikey.InfiKeyApp)
+        // the IME service cannot show the permission dialog — when voice
+        // typing routes here, show the system prompt once
+        if (intent.getBooleanExtra(
+                com.infikey.ime.InfiKeyService.EXTRA_REQUEST_RECORD_AUDIO, false
+            ) &&
+            ContextCompat.checkSelfPermission(
+                this, android.Manifest.permission.RECORD_AUDIO
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 1)
+        }
         setContent { InfiKeySettingsApp() }
     }
 }
@@ -57,7 +64,6 @@ class MainActivity : FragmentActivity() {
 // ---------- palette (mirrors ThemeEngine defaults) ----------
 
 private val Ink = Color(0xFF101014)
-private val Surface = Color(0xFF16161D)
 private val Card = Color(0xFF1C1C26)
 private val CardSpecial = Color(0xFF23232F)
 private val TextPrimary = Color(0xFFF4F4FA)
@@ -227,12 +233,6 @@ private fun isImeEnabled(ctx: Context): Boolean =
 private fun isImeSelected(ctx: Context): Boolean =
     Settings.Secure.getString(ctx.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
         ?.contains("com.infikey") == true
-
-private fun openImePicker(ctx: Context) {
-    runCatching {
-        ctx.startActivity(Intent("android.settings.INPUT_METHOD_SUBTYPE_SETTINGS"))
-    }.onFailure { toast(ctx, "Long-press any text field → 'Change keyboard'") }
-}
 
 private fun toast(ctx: Context, msg: String) =
     Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
@@ -630,6 +630,10 @@ private fun LookScreen() {
                         dst.absolutePath
                     }
                 }.onSuccess { p ->
+                    // replace, don't accumulate: every re-pick used to leave
+                    // the previous photo behind in app-private storage
+                    val old = prefs.bgImagePath
+                    if (old.isNotEmpty() && old != p) runCatching { java.io.File(old).delete() }
                     prefs.bgImagePath = p
                     bgPath.value = p
                 }.onFailure { toast(ctx, "Could not use that image") }
@@ -967,7 +971,7 @@ private fun AdvancedScreen() {
             RowCard("GitHub repo", "github.com/mohammedaliyan07/InfiKey", onTap = {
                 runCatching {
                     ctx.startActivity(
-                        Intent(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/mohammedaliyan07/InfiKey")))
+                        Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/mohammedaliyan07/InfiKey"))
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     )
                 }

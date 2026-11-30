@@ -48,6 +48,5 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".settings.SetupActivity" android:exported="false" />
     </application>
 </manifest>
