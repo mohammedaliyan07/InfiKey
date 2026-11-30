@@ -286,10 +286,18 @@ class AiPanel(context: Context) : LinearLayout(context) {
         actionGrid.addView(chip("← Back") { showActions() })
     }
 
+    /** One generation at a time: a new task stops the previous one — two
+     *  concurrent streams wrote into the same output box, garbling both. */
+    private fun beginGeneration() {
+        activeJob?.cancel()
+        runCatching { Global.router.cancelActive() }
+    }
+
     private fun runRewrite() {
         val text = fieldText()
         if (text.isBlank()) { toast("Nothing to rewrite"); return }
         val styles = RewriteStyles.ALL.take(4)
+        beginGeneration()
         activeJob = scope.launch {
             busy.visibility = VISIBLE
             runCatching {
@@ -306,6 +314,7 @@ class AiPanel(context: Context) : LinearLayout(context) {
 
     private fun runReplyChips() {
         val context = fieldText()
+        beginGeneration()
         activeJob = scope.launch {
             busy.visibility = VISIBLE
             runCatching {
@@ -326,6 +335,7 @@ class AiPanel(context: Context) : LinearLayout(context) {
             toast("No AI loaded — open ⚙ → AI model")
             return
         }
+        beginGeneration()
         activeJob = scope.launch {
             busy.visibility = VISIBLE
             outputScroll.visibility = VISIBLE

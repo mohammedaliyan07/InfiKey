@@ -200,7 +200,11 @@ class SuggestionEngine(private val context: Context) {
                 }
             }
         }
-        val fix = best?.first
+        // keep the user's capitalisation: "Hello" at a sentence start must
+        // not be "corrected" into lowercase "hello"
+        val fix = best?.first?.let { c ->
+            if (word.first().isUpperCase()) c.replaceFirstChar { it.uppercaseChar() } else c
+        }
         if (correctCache.size > 256) correctCache.remove(correctCache.keys.first())
         correctCache[word] = fix
         return fix
