@@ -21,6 +21,8 @@ class SuggestionBar(context: Context) : LinearLayout(context) {
         fun onSettingsTap()
         /** Tap on the smart context chip (calculator / undo / autofill / …). */
         fun onContextChip(label: String)
+        /** Tap on the "ABC" button: leave whatever panel is open, back to keys. */
+        fun onKeyboardTap()
     }
 
     var callbacks: Callbacks? = null
@@ -48,6 +50,10 @@ class SuggestionBar(context: Context) : LinearLayout(context) {
         setOnClickListener { if (visibility == VISIBLE) callbacks?.onContextChip(text.toString()) }
     }
 
+    /** The explicit way back: shown only while a panel has taken the
+     *  keyboard's place, so leaving AI/clipboard is one obvious tap. */
+    private val keyboardSwitch = iconButton("ABC", 0.62f) { callbacks?.onKeyboardTap() }
+
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -57,6 +63,8 @@ class SuggestionBar(context: Context) : LinearLayout(context) {
         addView(iconButton("\u2726", 0.62f) { callbacks?.onAiTap() })     // ✦ AI
         addView(iconButton("\uD83D\uDCCB", 0.62f) { callbacks?.onClipboardTap() }) // 📋
         addView(iconButton("\u2699", 0.62f) { callbacks?.onSettingsTap() }) // ⚙
+        keyboardSwitch.visibility = GONE
+        addView(keyboardSwitch)
     }
 
     private fun chip(weight: Float) = TextView(context).apply {
@@ -89,6 +97,11 @@ class SuggestionBar(context: Context) : LinearLayout(context) {
 
     fun setTypeface(tf: Typeface?) {
         chips.forEach { it.typeface = tf }
+    }
+
+    /** Show/hide the "back to keyboard" button — a panel is open when true. */
+    fun showKeyboardSwitch(show: Boolean) {
+        keyboardSwitch.visibility = if (show) VISIBLE else GONE
     }
 
     fun showSuggestions(words: List<String>) {
