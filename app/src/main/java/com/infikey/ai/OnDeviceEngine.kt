@@ -74,22 +74,27 @@ class OnDeviceEngine(
 
     override suspend fun chat(messages: List<ChatMessage>, opts: GenOptions): String {
         val sb = StringBuilder()
-        mutex.withLock {
-            if (!loadLocked()) throw IllegalStateException("model not loaded: $modelPath")
-            val prompt = ChatTemplates.apply(chatTemplate, modelPath.substringAfterLast('/'), messages)
-            val stop = opts.stop.firstOrNull()
-            withContext(Dispatchers.Default) {
-                LlamaBridge.nativeGenerate(
-                    handle, prompt, opts.maxTokens, opts.temperature, opts.topP, opts.topK,
-                    stop, LlamaBridge.TokenCallback { tok ->
-                        sb.append(tok)
-                        onTokenListener?.invoke(tok)
-                        true
-                    }
-                )
+        try {
+            mutex.withLock {
+                if (!loadLocked()) throw IllegalStateException("model not loaded: $modelPath")
+                val prompt = ChatTemplates.apply(chatTemplate, modelPath.substringAfterLast('/'), messages)
+                val stop = opts.stop.firstOrNull()
+                withContext(Dispatchers.Default) {
+                    LlamaBridge.nativeGenerate(
+                        handle, prompt, opts.maxTokens, opts.temperature, opts.topP, opts.topK,
+                        stop, LlamaBridge.TokenCallback { tok ->
+                            sb.append(tok)
+                            onTokenListener?.invoke(tok)
+                            true
+                        }
+                    )
+                }
             }
+        } finally {
+            // a failed stream must not leave its listener behind — the next
+            // generation would keep feeding tokens to the dead callback
+            onTokenListener = null
         }
-        onTokenListener = null
         return sb.toString().trim()
     }
 

@@ -55,7 +55,9 @@ class EmojiPanel(context: Context) : LinearLayout(context) {
     private val theme get() = ThemeEngine(context).current()
     private val d = resources.displayMetrics.density
     private lateinit var grid: GridView
+    private lateinit var tabRow: LinearLayout
     private val tabs = mutableListOf<TextView>()
+    private var selectedTab = 0
 
     /** Recent tab first (#31) — recents from prefs, then all categories. */
     private fun tabNames(): List<String> {
@@ -86,7 +88,23 @@ class EmojiPanel(context: Context) : LinearLayout(context) {
         setBackgroundColor(theme.bg)
         setPadding((6 * d).toInt(), (6 * d).toInt(), (6 * d).toInt(), (6 * d).toInt())
 
-        val tabRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+        tabRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+        addView(tabRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        buildTabs()
+
+        grid = GridView(context).apply {
+            numColumns = 8
+            gravity = Gravity.CENTER
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, (230 * d).toInt())
+        }
+        addView(grid)
+
+        selectTab(0)
+    }
+
+    private fun buildTabs() {
+        tabRow.removeAllViews()
+        tabs.clear()
         tabNames().forEachIndexed { i, name ->
             val tab = TextView(context).apply {
                 text = name
@@ -101,19 +119,21 @@ class EmojiPanel(context: Context) : LinearLayout(context) {
             tabs.add(tab)
             tabRow.addView(tab)
         }
-        addView(tabRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
 
-        grid = GridView(context).apply {
-            numColumns = 8
-            gravity = Gravity.CENTER
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, (230 * d).toInt())
+    override fun setVisibility(visibility: Int) {
+        super.setVisibility(visibility)
+        // recents grow while the panel is hidden: tabNames() then gains a
+        // "Recent" entry and every category shifts — without a rebuild the
+        // first tab silently showed recents and the last category vanished
+        if (visibility == VISIBLE) {
+            if (tabs.size != tabNames().size) buildTabs()
+            selectTab(selectedTab.coerceAtMost(tabs.size - 1))
         }
-        addView(grid)
-
-        selectTab(0)
     }
 
     private fun selectTab(index: Int) {
+        selectedTab = index
         val currentItems = itemsFor(index)
         tabs.forEachIndexed { i, t -> t.setTextColor(if (i == index) theme.accent else theme.hint) }
         grid.adapter = object : android.widget.BaseAdapter() {
