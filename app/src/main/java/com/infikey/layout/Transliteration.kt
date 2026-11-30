@@ -30,80 +30,81 @@ object Transliteration {
 
     val DEVANAGARI = Scheme(
         Layouts.DEVANAGARI,
-        cons = "क ख ग घ ङ च छ ज झ ञ ट ठ ड ढ ण त थ द ध न प फ ब भ म य र ल व श ष स ह".split(" "),
-        vowels = "अ आ इ ई उ ऊ ए ऐ ऐ ओ औ औ".split(" "),
-        matras = listOf("", "ा", "ि", "ी", "ु", "ू", "े", "ै", "ै", "ो", "ौ", "ौ"),
+        // rows follow CONS_KEYS: dentals (t th d dh n) BEFORE retroflexes (tt tth dd ddh nn)
+        cons = "क ख ग घ ङ च छ ज झ ञ त थ द ध न ट ठ ड ढ ण प फ ब भ म य र ल व श ष स ह".split(" "),
+        vowels = "अ आ इ ई उ ऊ ए ई ऐ ओ ऊ औ".split(" "),
+        matras = listOf("", "ा", "ि", "ी", "ु", "ू", "े", "ी", "ै", "ो", "ू", "ौ"),
         virama = "्"
     )
 
     val GUJARATI = Scheme(
         Layouts.GUJARATI,
-        cons = "ક ખ ગ ઘ ઙ ચ છ જ ઝ ઞ ટ ઠ ડ ઢ ણ ત થ દ ધ ન પ ફ બ ભ મ ય ર લ વ શ ષ સ હ".split(" "),
-        vowels = "અ આ ઇ ઈ ઉ ઊ એ ઐ ઐ ઓ ઔ ઔ".split(" "),
-        matras = listOf("", "ા", "િ", "ી", "ુ", "ૂ", "ે", "ૈ", "ૈ", "ો", "ૌ", "ૌ"),
+        cons = "ક ખ ગ ઘ ઙ ચ છ જ ઝ ઞ ત થ દ ધ ન ટ ઠ ડ ઢ ણ પ ફ બ ભ મ ય ર લ વ શ ષ સ હ".split(" "),
+        vowels = "અ આ ઇ ઈ ઉ ઊ એ ઈ ઐ ઓ ઊ ઔ".split(" "),
+        matras = listOf("", "ા", "િ", "ી", "ુ", "ૂ", "ે", "ી", "ૈ", "ો", "ૂ", "ૌ"),
         virama = "્"
     )
 
     val GURMUKHI = Scheme(
         Layouts.GURMUKHI,
-        cons = "ਕ ਖ ਗ ਘ ਙ ਚ ਛ ਜ ਝ ਞ ਟ ਠ ਡ ਢ ਣ ਤ ਥ ਦ ਧ ਨ ਪ ਫ ਬ ਭ ਮ ਯ ਰ ਲ ਵ ਸ਼ ਸ ਸ ਹ".split(" "),
-        vowels = "ਅ ਆ ਇ ਈ ਉ ਊ ਏ ਐ ਐ ਓ ਔ ਔ".split(" "),
-        matras = listOf("", "ਾ", "ਿ", "ੀ", "ੁ", "ੂ", "ੇ", "ੈ", "ੈ", "ੋ", "ੌ", "ੌ"),
+        cons = "ਕ ਖ ਗ ਘ ਙ ਚ ਛ ਜ ਝ ਞ ਤ ਥ ਦ ਧ ਨ ਟ ਠ ਡ ਢ ਣ ਪ ਫ ਬ ਭ ਮ ਯ ਰ ਲ ਵ ਸ਼ ਸ ਸ ਹ".split(" "),
+        vowels = "ਅ ਆ ਇ ਈ ਉ ਊ ਏ ਈ ਐ ਓ ਊ ਔ".split(" "),
+        matras = listOf("", "ਾ", "ਿ", "ੀ", "ੁ", "ੂ", "ੇ", "ੀ", "ੈ", "ੋ", "ੂ", "ੌ"),
         virama = "੍"
     )
 
     val BENGALI = Scheme(
         Layouts.BENGALI,
-        cons = "ক খ গ ঘ ঙ চ ছ জ ঝ ঞ ট ঠ ড ঢ ণ ত থ দ ধ ন প ফ ব ভ ম য র ল ব শ ষ স হ".split(" "),
-        vowels = "অ আ ই ঈ উ ঊ এ ঐ ঐ ও ঔ ঔ".split(" "),
-        matras = listOf("", "া", "ি", "ী", "ু", "ূ", "ে", "ৈ", "ৈ", "ো", "ৌ", "ৌ"),
+        cons = "ক খ গ ঘ ঙ চ ছ জ ঝ ঞ ত থ দ ধ ন ট ঠ ড ঢ ণ প ফ ব ভ ম য র ল ব শ ষ স হ".split(" "),
+        vowels = "অ আ ই ঈ উ ঊ এ ঈ ঐ ও ঊ ঔ".split(" "),
+        matras = listOf("", "া", "ি", "ী", "ু", "ূ", "ে", "ী", "ৈ", "ো", "ূ", "ৌ"),
         virama = "্"
     )
 
     val ODIA = Scheme(
         Layouts.ODIA,
-        cons = "କ ଖ ଗ ଘ ଙ ଚ ଛ ଜ ଝ ଞ ଟ ଠ ଡ ଢ ଣ ତ ଥ ଦ ଧ ନ ପ ଫ ବ ଭ ମ ୟ ର ଲ ୱ ଶ ଷ ସ ହ".split(" "),
-        vowels = "ଅ ଆ ଇ ଈ ଉ ଊ ଏ ଐ ଐ ଓ ଔ ଔ".split(" "),
-        matras = listOf("", "ା", "ି", "ୀ", "ୁ", "ୂ", "େ", "ୈ", "ୈ", "ୋ", "ୌ", "ୌ"),
+        cons = "କ ଖ ଗ ଘ ଙ ଚ ଛ ଜ ଝ ଞ ତ ଥ ଦ ଧ ନ ଟ ଠ ଡ ଢ ଣ ପ ଫ ବ ଭ ମ ୟ ର ଲ ୱ ଶ ଷ ସ ହ".split(" "),
+        vowels = "ଅ ଆ ଇ ଈ ଉ ଊ ଏ ଈ ଐ ଓ ଊ ଔ".split(" "),
+        matras = listOf("", "ା", "ି", "ୀ", "ୁ", "ୂ", "େ", "ୀ", "ୈ", "ୋ", "ୂ", "ୌ"),
         virama = "୍"
     )
 
     val TAMIL = Scheme(
         Layouts.TAMIL,
-        // Tamil has no aspirates: they fold onto the plain consonant.
-        cons = "க க க க ங ச ச ஜ ஜ ஞ ட ட ட ட ன த த ட ட ண ப ப ப ப ம ய ர ல வ ஷ ஸ ச ஹ".split(" "),
-        vowels = "அ ஆ இ ஈ உ ஊ எ ஏ ஐ ஒ ஓ ஔ".split(" "),
-        matras = listOf("", "ா", "ி", "ீ", "ு", "ூ", "ெ", "ே", "ை", "ொ", "ோ", "ௌ"),
+        // Tamil has no aspirates: th/dh fold onto த, t/d/tt/dd fold onto ட.
+        cons = "க க க க ங ச ச ஜ ஜ ஞ ட த ட த ன ட த ட ட ண ப ப ப ப ம ய ர ல வ ஷ ஸ ச ஹ".split(" "),
+        vowels = "அ ஆ இ ஈ உ ஊ எ ஈ ஐ ஒ ஊ ஔ".split(" "),
+        matras = listOf("", "ா", "ி", "ீ", "ு", "ூ", "ெ", "ீ", "ை", "ொ", "ூ", "ௌ"),
         virama = "்"
     )
 
     val TELUGU = Scheme(
         Layouts.TELUGU,
-        cons = "క ఖ గ ఘ ఙ చ ఛ జ ఝ ఞ ట ఠ డ ఢ ణ త థ ద ధ న ప ఫ బ భ మ య ర ల వ శ ష స హ".split(" "),
-        vowels = "అ ఆ ఇ ఈ ఉ ఊ ఎ ఏ ఐ ఒ ఓ ఔ".split(" "),
-        matras = listOf("", "ా", "ి", "ీ", "ు", "ూ", "ె", "ే", "ై", "ొ", "ో", "ౌ"),
+        cons = "క ఖ గ ఘ ఙ చ ఛ జ ఝ ఞ త థ ద ధ న ట ఠ డ ఢ ణ ప ఫ బ భ మ య ర ల వ శ ష స హ".split(" "),
+        vowels = "అ ఆ ఇ ఈ ఉ ఊ ఎ ఈ ఐ ఒ ఊ ఔ".split(" "),
+        matras = listOf("", "ా", "ి", "ీ", "ు", "ూ", "ె", "ీ", "ై", "ొ", "ు", "ౌ"),
         virama = "్"
     )
 
     val KANNADA = Scheme(
         Layouts.KANNADA,
-        cons = "ಕ ಖ ಗ ಘ ಙ ಚ ಛ ಜ ಝ ಞ ಟ ಠ ಡ ಢ ಣ ತ ಥ ದ ಧ ನ ಪ ಫ ಬ ಭ ಮ ಯ ರ ಲ ವ ಶ ಷ ಸ ಹ".split(" "),
-        vowels = "ಅ ಆ ಇ ಈ ಉ ಊ ಎ ಏ ಐ ಒ ಓ ಔ".split(" "),
-        matras = listOf("", "ಾ", "ಿ", "ೀ", "ು", "ೂ", "ೆ", "ೇ", "ೈ", "ೊ", "ೋ", "ೌ"),
+        cons = "ಕ ಖ ಗ ಘ ಙ ಚ ಛ ಜ ಝ ಞ ತ ಥ ದ ಧ ನ ಟ ಠ ಡ ಢ ಣ ಪ ಫ ಬ ಭ ಮ ಯ ರ ಲ ವ ಶ ಷ ಸ ಹ".split(" "),
+        vowels = "ಅ ಆ ಇ ಈ ಉ ಊ ಎ ಈ ಐ ಒ ಊ ಔ".split(" "),
+        matras = listOf("", "ಾ", "ಿ", "ೀ", "ು", "ೂ", "ೆ", "ೀ", "ೈ", "ೊ", "ು", "ೌ"),
         virama = "್"
     )
 
     val MALAYALAM = Scheme(
         Layouts.MALAYALAM,
-        cons = "ക ഖ ഗ ഘ ങ ച ഛ ജ ഝ ഞ ട ഠ ഡ ഢ ണ ത ഥ ദ ധ ന പ ഫ ബ ഭ മ യ ര ല വ ശ ഷ സ ഹ".split(" "),
-        vowels = "അ ആ ഇ ഈ ഉ ഊ എ ഏ ഐ ഒ ഓ ഔ".split(" "),
-        matras = listOf("", "ാ", "ി", "ീ", "ു", "ൂ", "െ", "േ", "ൈ", "ൊ", "ോ", "ൌ"),
+        cons = "ക ഖ ഗ ഘ ങ ച ഛ ജ ഝ ഞ ത ഥ ദ ധ ന ട ഠ ഡ ഢ ണ പ ഫ ബ ഭ മ യ ര ല വ ശ ഷ സ ഹ".split(" "),
+        vowels = "അ ആ ഇ ഈ ഉ ഊ എ ഈ ഐ ഒ ഊ ഔ".split(" "),
+        matras = listOf("", "ാ", "ി", "ീ", "ു", "ൂ", "െ", "ീ", "ൈ", "ൊ", "ു", "ൌ"),
         virama = "്"
     )
 
     val URDU = Scheme(
         Layouts.URDU,
-        cons = "ک خ گ غ نگ چ چھ ج جھ ن ت ٹ د ڈ ن ٹ ٹھ ڈ ڈھ ن پ پھ ب بھ م ی ر ل و ش س س ہ".split(" "),
+        cons = "ک خ گ غ نگ چ چھ ج جھ ن ت تھ د دھ ن ٹ ٹھ ڈ ڈھ ن پ پھ ب بھ م ی ر ل و ش س س ہ".split(" "),
         vowels = listOf("ا", "آ", "ی", "ی", "و", "و", "ے", "ی", "ائ", "و", "او", "اؤ"),
         matras = listOf("ا", "آ", "ی", "ی", "و", "و", "ے", "ی", "ائ", "و", "او", "اؤ"),
         virama = "",
