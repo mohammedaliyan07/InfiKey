@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Cleartext (plain http) is permitted because local AI servers — Ollama and
+    LM Studio on the same phone or the LAN (http://192.168.x.x:11434) — speak
+    plain HTTP, and without this config the platform default for targetSdk 31+
+    blocks every http:// request. Android's network-security-config cannot
+    express private IP ranges, so the real guard is in code:
+    CloudEngine.requireCleartextSafe() refuses plain http:// to any non-private
+    host before every request. Public APIs must use https:// or they are never
+    contacted.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
