@@ -28,27 +28,42 @@ class AiRouter(private val context: Context) {
     @Volatile
     private var deepEngine: AiEngine? = null
 
+    /** Engine with a generation in flight right now — [cancelActive] stops it. */
+    @Volatile
+    private var activeEngine: AiEngine? = null
+
     var currentModelPath: String = prefs.getString("active_model_path", "") ?: ""
         private set
 
-    /** Loads an on-device model (any GGUF). Unloads previous to keep memory sane. */
+    /** Loads an on-device model (any GGUF). Unloads previous FIRST: holding
+     *  two models + contexts at once OOM-kills phones at the moment of 'load'.
+     *  If the new load fails, the previous model is brought back so the user
+     *  isn't left with nothing loaded. */
     suspend fun loadOnDevice(path: String, ctxSize: Int = 2048, gpuLayers: Int = 0): Boolean {
         // #7: unload the old model before loading the new one so two GGUFs
         // are never resident together (peak RAM ~2x a single model).
+        val oldPath = currentModelPath
         fastEngine?.unload()
         fastEngine = null
         val engine = OnDeviceEngine(path, ctxSize, gpuLayers = gpuLayers)
-        val ok = engine.load()
-        if (ok) {
+        if (engine.load()) {
             fastEngine = engine
             currentModelPath = path
             prefs.edit().putString("active_model_path", path).apply()
-        } else {
-            engine.unload()
-            currentModelPath = ""
-            prefs.edit().putString("active_model_path", "").apply()
+            return true
         }
-        return ok
+        engine.unload()
+        currentModelPath = ""
+        prefs.edit().putString("active_model_path", "").apply()
+        if (oldPath.isNotEmpty() && oldPath != path) {
+            val fallback = OnDeviceEngine(oldPath, ctxSize)
+            if (fallback.load()) {
+                fastEngine = fallback
+                currentModelPath = oldPath
+                prefs.edit().putString("active_model_path", oldPath).apply()
+            }
+        }
+        return false
     }
 
     fun isModelLoaded(): Boolean = fastEngine?.isReady == true
@@ -99,9 +114,14 @@ class AiRouter(private val context: Context) {
     ): Result<String> = runCatching {
         val engine = engineFor(tier)
             ?: throw IllegalStateException("no AI engine available — load a model or add a cloud API")
-        val out = engine.chat(messages, opts)
-        logAi(engine, out.length)
-        out
+        activeEngine = engine
+        try {
+            val out = engine.chat(messages, opts)
+            logAi(engine, out.length)
+            out
+        } finally {
+            if (activeEngine === engine) activeEngine = null
+        }
     }
 
     /** AI transparency log (#57): record every AI send, on-device or cloud. */
@@ -121,13 +141,24 @@ class AiRouter(private val context: Context) {
     ): String {
         val engine = engineFor(Tier.FAST) ?: engineFor(Tier.DEEP)
             ?: throw IllegalStateException("no AI engine — load a model or add a cloud API")
-        val sb = StringBuilder()
-        engine.stream(messages, GenOptions(maxTokens = 600)) { token ->
-            sb.append(token)
-            onPartial(sb.toString())
+        activeEngine = engine
+        try {
+            val sb = StringBuilder()
+            engine.stream(messages, GenOptions(maxTokens = 600)) { token ->
+                sb.append(token)
+                onPartial(sb.toString())
+            }
+            logAi(engine, sb.length)
+            return sb.toString()
+        } finally {
+            if (activeEngine === engine) activeEngine = null
         }
-        logAi(engine, sb.length)
-        return sb.toString()
+    }
+
+    /** Stops the in-flight generation (AI panel closed). For cloud engines this
+     *  disconnects the socket immediately instead of letting it read for 90 s. */
+    fun cancelActive() {
+        runCatching { activeEngine?.cancel() }
     }
 
     fun unloadAll() {

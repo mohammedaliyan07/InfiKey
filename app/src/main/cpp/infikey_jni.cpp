@@ -12,12 +12,11 @@
 
 namespace {
 
-std::atomic<bool> g_cancel{false};
-
 struct Job {
     llama_model* model = nullptr;
     llama_context* ctx = nullptr;
     const llama_vocab* vocab = nullptr;
+    std::atomic<bool> cancel{false};  // per-job: cancelling one engine must not stop another
 };
 
 // UTF-8 -> jstring via UTF-16 (safe for emoji / Indic text).
@@ -87,7 +86,7 @@ Java_com_infikey_ai_LlamaBridge_nativeGenerate(
         jfloat temperature, jfloat topP, jint topK, jstring stop, jobject callback) {
     Job* job = asJob(handle);
     if (!job || !callback) return JNI_FALSE;
-    g_cancel = false;
+    job->cancel.store(false);
 
     std::string promptStr = jstrToStd(env, prompt);
     std::string stopStr = jstrToStd(env, stop);
@@ -124,7 +123,7 @@ Java_com_infikey_ai_LlamaBridge_nativeGenerate(
     llama_batch batch = llama_batch_get_one(tokens.data(), (int)tokens.size());
     bool ok = true;
     for (int step = 0; step < maxTokens; ++step) {
-        if (g_cancel) break;
+        if (job->cancel.load()) break;
         if (llama_decode(job->ctx, batch)) { ok = false; break; }
         llama_token tok = llama_sampler_sample(chain, job->ctx, -1);
         if (llama_vocab_is_eog(job->vocab, tok)) break;
@@ -150,12 +149,12 @@ Java_com_infikey_ai_LlamaBridge_nativeGenerate(
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
-// shortcut: g_cancel cancels every in-flight generation at once. Ceiling: one
-// active generation at a time. Upgrade: a handle -> atomic<bool> map so
-// nativeCancel(handle) stops only that job.
+// per-job cancel flag: nativeCancel(handle) stops only that engine's
+// generation, never every job in the process
 extern "C" JNIEXPORT void JNICALL
-Java_com_infikey_ai_LlamaBridge_nativeCancel(JNIEnv*, jobject, jlong) {
-    g_cancel = true;
+Java_com_infikey_ai_LlamaBridge_nativeCancel(JNIEnv*, jobject, jlong handle) {
+    Job* job = asJob(handle);
+    if (job) job->cancel.store(true);
 }
 
 extern "C" JNIEXPORT jstring JNICALL

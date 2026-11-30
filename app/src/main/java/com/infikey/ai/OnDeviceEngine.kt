@@ -1,12 +1,19 @@
 package com.infikey.ai
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
  * On-device engine: runs any loaded GGUF through llama.cpp.
  * Works for the default LFM2.5-1.2B and for any imported GGUF.
+ *
+ * A single [mutex] serializes load / generate / unload: freeing the
+ * llama_context while nativeGenerate is inside llama_decode on another
+ * thread is a use-after-free SIGSEGV with no Java stack trace.
  */
 class OnDeviceEngine(
     private val modelPath: String,
@@ -15,6 +22,9 @@ class OnDeviceEngine(
     private val gpuLayers: Int = 0
 ) : AiEngine {
 
+    private val mutex = Mutex()
+
+    @Volatile
     private var handle = 0L
     private var chatTemplate: String? = null
 
@@ -22,8 +32,10 @@ class OnDeviceEngine(
     override val displayName = "On-device (${modelPath.substringAfterLast('/')})"
     override val isReady get() = handle != 0L
 
-    suspend fun load(): Boolean = withContext(Dispatchers.Default) {
-        if (!LlamaBridge.loadLibrary()) return@withContext false
+    suspend fun load(): Boolean = mutex.withLock { loadLocked() }
+
+    private fun loadLocked(): Boolean {
+        if (!LlamaBridge.loadLibrary()) return false
         if (handle == 0L) {
             handle = LlamaBridge.nativeLoadModel(modelPath, contextSize, threads, gpuLayers)
             if (handle != 0L) {
@@ -33,37 +45,49 @@ class OnDeviceEngine(
                 }
             }
         }
-        handle != 0L
+        return handle != 0L
     }
 
+    /**
+     * Frees the model. Cancels any in-flight generation first, then waits for
+     * the worker to release the engine lock — never frees mid-decode.
+     */
     fun unload() {
-        if (handle != 0L) {
-            LlamaBridge.nativeFree(handle)
-            handle = 0L
-        }
+        val h = handle
+        if (h != 0L) LlamaBridge.nativeCancel(h)
+        runBlocking { mutex.withLock {
+            if (handle != 0L) {
+                LlamaBridge.nativeFree(handle)
+                handle = 0L
+            }
+        } }
     }
 
-    fun modelInfoJson(): String? =
+    fun modelInfoJson(): String? = runBlocking { mutex.withLock {
         if (handle != 0L) LlamaBridge.nativeModelInfo(handle) else null
+    } }
 
     override fun cancel() {
-        if (handle != 0L) LlamaBridge.nativeCancel(handle)
+        val h = handle
+        if (h != 0L) LlamaBridge.nativeCancel(h)
     }
 
     override suspend fun chat(messages: List<ChatMessage>, opts: GenOptions): String {
-        if (!load()) throw IllegalStateException("model not loaded: $modelPath")
-        val prompt = ChatTemplates.apply(chatTemplate, modelPath.substringAfterLast('/'), messages)
         val sb = StringBuilder()
-        val stop = opts.stop.firstOrNull()
-        withContext(Dispatchers.Default) {
-            LlamaBridge.nativeGenerate(
-                handle, prompt, opts.maxTokens, opts.temperature, opts.topP, opts.topK,
-                stop, LlamaBridge.TokenCallback { tok ->
-                    sb.append(tok)
-                    onTokenListener?.invoke(tok)
-                    true
-                }
-            )
+        mutex.withLock {
+            if (!loadLocked()) throw IllegalStateException("model not loaded: $modelPath")
+            val prompt = ChatTemplates.apply(chatTemplate, modelPath.substringAfterLast('/'), messages)
+            val stop = opts.stop.firstOrNull()
+            withContext(Dispatchers.Default) {
+                LlamaBridge.nativeGenerate(
+                    handle, prompt, opts.maxTokens, opts.temperature, opts.topP, opts.topK,
+                    stop, LlamaBridge.TokenCallback { tok ->
+                        sb.append(tok)
+                        onTokenListener?.invoke(tok)
+                        true
+                    }
+                )
+            }
         }
         onTokenListener = null
         return sb.toString().trim()

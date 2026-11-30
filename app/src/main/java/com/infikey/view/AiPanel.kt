@@ -395,6 +395,9 @@ class AiPanel(context: Context) : LinearLayout(context) {
 
     fun close() {
         activeJob?.cancel()
+        // stop the HTTP socket / native generate loop too — coroutine
+        // cancellation alone leaves a blocking request alive for up to 90 s
+        runCatching { Global.router.cancelActive() }
         visibility = GONE
         callbacks?.onPanelClosed()
     }
