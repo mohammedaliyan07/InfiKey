@@ -44,7 +44,9 @@ object Features {
         FeatureDef("double_space", "Double-space period", "Tap space twice for a full stop", Category.TYPING),
         FeatureDef("voice", "Voice typing", "System speech-to-text", Category.TYPING),
         FeatureDef("caps_lock", "Double-tap caps lock", "Lock caps with two shift taps", Category.TYPING),
-        FeatureDef("swipe_delete", "Swipe-to-delete", "Slide left on backspace to wipe fast", Category.TYPING, default = false),
+        // default ON: the backspace slide was shipped behind default=false, so
+        // the gesture every keyboard user expects simply did nothing
+        FeatureDef("swipe_delete", "Swipe-to-delete", "Slide left on backspace to wipe fast", Category.TYPING),
         FeatureDef("swipe_space_lang", "Swipe spacebar → switch language", "Slide left/right to change script", Category.TYPING),
 
         // ---- Languages & scripts (25–40) ----
