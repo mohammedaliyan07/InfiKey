@@ -27,19 +27,58 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
     /** #45 — script of the last committed word (layout id or null). */
     var lastScriptHint: String? = null
 
-    // #53 — undo history: recently deleted chunks, newest last
+    // #53 — undo history: recently deleted chunks, newest last; redo holds
+    // the chunks undo() restored so they can be re-deleted (#9)
     private val undoStack = ArrayDeque<String>()
+    private val redoStack = ArrayDeque<String>()
+    private var lastUndoPushAt = 0L
 
     fun undoAvailable(): Boolean = undoStack.isNotEmpty()
+    fun redoAvailable(): Boolean = redoStack.isNotEmpty()
 
+    /**
+     * Deletes come in bursts (hold-backspace repeats, swipe-to-delete) —
+     * coalesce pushes within 700 ms into one chunk so one undo restores one
+     * burst instead of one character. A fresh delete invalidates the redo
+     * branch (standard undo semantics).
+     */
     fun pushUndo(chunk: String) {
-        if (chunk.isNotBlank()) {
+        if (chunk.isBlank()) return
+        val now = System.currentTimeMillis()
+        redoStack.clear()
+        if (now - lastUndoPushAt < 700 && undoStack.isNotEmpty())
+            undoStack.addLast(undoStack.removeLast() + chunk)
+        else
             undoStack.addLast(chunk)
-            if (undoStack.size > 20) undoStack.removeFirst()
-        }
+        if (undoStack.size > 20) undoStack.removeFirst()
+        lastUndoPushAt = now
     }
 
-    fun popUndo(): String? = undoStack.removeLastOrNull()
+    /** Undo = restore the last deleted chunk right before the cursor. */
+    fun undo(): String? {
+        val conn = ic ?: return null
+        val chunk = undoStack.removeLastOrNull() ?: return null
+        redoStack.addLast(chunk)
+        conn.commitText(chunk, 1)
+        return chunk
+    }
+
+    /** Redo = re-delete exactly what undo restored (grapheme-exact, since the
+     *  chunk was taken verbatim from the field when it was deleted). */
+    fun redo(): String? {
+        val conn = ic ?: return null
+        val chunk = redoStack.removeLastOrNull() ?: return null
+        if (composing.isNotEmpty() ||
+            conn.getTextBeforeCursor(chunk.length, 0)?.toString() != chunk
+        ) {
+            redoStack.addLast(chunk) // can't re-delete right now — keep it pending
+            return null
+        }
+        conn.deleteSurroundingText(chunk.length, 0)
+        undoStack.addLast(chunk) // straight re-push: no coalescing, no redo invalidation
+        lastUndoPushAt = 0L
+        return chunk
+    }
 
     /** Called by the service whenever the editor or cursor moves. */
     fun attach(connection: InputConnection?, keepComposing: Boolean = false) {
@@ -181,7 +220,9 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
         // safe grapheme delete (#19): emoji / Indic clusters stay whole when on
         val n = if (prefs.feature("cursor_cluster")) SmartText.clusterLen(before)
         else if (Character.isLowSurrogate(before.last())) 2 else 1
-        conn.deleteSurroundingText(n.coerceAtMost(before.length), 0)
+        val count = n.coerceAtMost(before.length)
+        pushUndo(before.takeLast(count)) // plain backspace feeds the undo stack too (#9)
+        conn.deleteSurroundingText(count, 0)
     }
 
     fun deleteWord() {

@@ -224,22 +224,24 @@ class SuggestionEngine(private val context: Context) {
         if (bigrams.size > MAX_BIGRAM_KEYS) bigrams.remove(bigrams.keys.first())
     }
 
-    /** Adds dictionary letters for glide scoring. */
+    /** Adds dictionary letters for glide scoring. The finger crossed the keys
+     *  in an ORDER — the old unordered bag-of-letters match scored any anagram
+     *  of the path, so random words beat the intended one. A candidate now
+     *  must contain the path as a (nearly) ordered greedy subsequence;
+     *  dictionary rank and a first-letter bonus break ties. */
     fun scoreGlide(letters: List<String>, max: Int = 3): List<String> {
         if (letters.size < 2) return emptyList()
-        val first = letters.first().lowercase()
-        val counts = letters.groupingBy { it.lowercase().first() }.eachCount()
+        val path = letters.map { it.lowercase().first() }
         val result = mutableListOf<Pair<String, Int>>()
+        var budget = 20_000
         synchronized(words) {
             for ((w, f) in words) {
-                if (!w.startsWith(first) || w.length < letters.size) continue
-                val wc = w.groupingBy { it }.eachCount()
-                var hit = 0
-                for ((ch, c) in counts) if ((wc[ch] ?: 0) >= c) hit += c
-                if (hit * 100 >= letters.size * 70) {
-                    result.add(w to f + hit * 10)
-                    if (result.size > 400) break
-                }
+                if (--budget <= 0) break
+                var pi = 0
+                for (c in w) if (pi < path.size && c == path[pi]) pi++
+                if (pi * 10 < path.size * 7) continue // ≥70 % of the path in order
+                result.add(w to f + pi * 10 + if (w[0] == path[0]) 40 else 0)
+                if (result.size > 300) break
             }
         }
         return result.sortedByDescending { it.second }.take(max).map { it.first }
