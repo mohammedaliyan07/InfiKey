@@ -14,7 +14,22 @@ class SmartTextTest {
         assertEquals("84", SmartText.calc("=12*(3+4)"))
         assertEquals("7", SmartText.calc("=2+2+3"))
         assertEquals("3.5", SmartText.calc("=7/2"))
-        assertEquals("11", SmartText.calc("=10 % 7 + 8"))
+        // '%' divides per the operator spec (it used to be modulo)
+        assertEquals("9.4286", SmartText.calc("=10 % 7 + 8"))
+    }
+
+    @Test
+    fun `calculator reads x X times and percent as multiply divide`() {
+        assertEquals("15", SmartText.calc("5x3"))
+        assertEquals("15", SmartText.calc("5X3"))
+        assertEquals("15", SmartText.calc("5×3"))
+        assertEquals("5", SmartText.calc("10%2"))
+        assertEquals("4", SmartText.calc("8÷2"))
+        assertEquals("9.4286", SmartText.calc("=10x7%2+8".replace("x7", "x 7"))) // sanity: raw form below
+        assertEquals("9.4286", SmartText.calc("10 % 7 + 8"))
+        // words that merely contain an x never become numbers
+        assertNull(SmartText.calc("box"))
+        assertNull(SmartText.calc("max"))
     }
 
     @Test
