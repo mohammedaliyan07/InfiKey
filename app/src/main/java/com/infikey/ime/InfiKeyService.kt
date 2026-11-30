@@ -11,6 +11,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import com.infikey.Global
 import com.infikey.feature.FieldGenius
 import com.infikey.layout.KeyAction
@@ -282,9 +283,7 @@ class InfiKeyService : InputMethodService(),
             KeyAction.EMOJI -> togglePanel(emojiPanel)
             KeyAction.CLIPBOARD -> { clipboardPanel?.rebuild(); togglePanel(clipboardPanel) }
             // AI chat panel (#42): the whole overlay honours its feature toggle
-            KeyAction.AI -> if (prefs.feature("ai_chat")) {
-                if (aiPanel?.isOpen() == true) aiPanel?.close() else { closePanels(); aiPanel?.open() }
-            }
+            KeyAction.AI -> if (prefs.feature("ai_chat")) togglePanel(aiPanel)
             KeyAction.SETTINGS -> openSettings()
             KeyAction.VOICE -> startVoice()
             KeyAction.NONE -> when (output) {
@@ -390,6 +389,13 @@ class InfiKeyService : InputMethodService(),
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         cursorPos = maxOf(newSelStart, newSelEnd)
+        // chat apps wipe the field right after sending — the composing span
+        // disappears while our buffer still holds the word. While the editor
+        // still reports a live candidates span the buffer can't be stale
+        // (free check); otherwise verify and drop it, then refresh the bar.
+        if (inputLogic.hasComposing() && candidatesStart < 0 && inputLogic.resyncStale()) {
+            updateSuggestions()
+        }
     }
 
     /** Spacebar slide: move the caret without losing the keyboard. */
@@ -407,17 +413,48 @@ class InfiKeyService : InputMethodService(),
         cursorPos = target
     }
 
+    // ---- panels: they REPLACE the keyboard, not stack below it ----
+
     private fun closePanels() {
         emojiPanel?.visibility = View.GONE
         clipboardPanel?.visibility = View.GONE
-        aiPanel?.close()
+        if (aiPanel?.isOpen() == true) aiPanel?.close() // fires onPanelClosed → showKeyboard
+        showKeyboard()
+    }
+
+    private fun showKeyboard() {
+        suggestionBar?.showKeyboardSwitch(false)
+        keyboardView?.visibility = View.VISIBLE
+    }
+
+    /** A panel takes over the keyboard's slot: hide the keys, size the panel
+     *  to at least the space the keyboard occupied (the reported bug was
+     *  panels opening BELOW the still-visible keys). ScrollView panels (the
+     *  clipboard list) are pinned to that height, so a long history can
+     *  never balloon the IME window over the app again. */
+    private fun openPanel(panel: View) {
+        keyboardView?.let { kb ->
+            if (kb.height > 0) {
+                if (panel is ScrollView) {
+                    (panel.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                        lp.height = kb.height
+                        panel.layoutParams = lp
+                    }
+                } else {
+                    panel.minimumHeight = kb.height
+                }
+            }
+            kb.visibility = View.GONE
+        }
+        if (panel === aiPanel) aiPanel?.open() else panel.visibility = View.VISIBLE
+        suggestionBar?.showKeyboardSwitch(true)
     }
 
     private fun togglePanel(panel: View?) {
         if (panel == null) return
         val showing = panel.visibility == View.VISIBLE
         closePanels()
-        panel.visibility = if (showing) View.GONE else View.VISIBLE
+        if (!showing) openPanel(panel)
     }
 
     private fun openSettings() {
@@ -457,14 +494,18 @@ class InfiKeyService : InputMethodService(),
                     android.widget.Toast.makeText(this, Layouts.byId(id).name, android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
-            else -> chip.second?.let { inputLogic.commitString(it) }
+            // every other chip REPLACES the typed word (calc "12*3" → "36",
+            // case cycle "hello" → "HELLO", lakh grouping, emoji…) — it used
+            // to commit the value AFTER the composing word, gluing garbage
+            // onto whatever the user had typed
+            else -> chip.second?.let { inputLogic.acceptSuggestion(it) }
         }
         updateSuggestions()
     }
 
     override fun onShape(shape: String) {
         when (shape) {
-            "caret" -> if (prefs.feature("ai_chat")) { closePanels(); aiPanel?.open() }
+            "caret" -> if (prefs.feature("ai_chat")) aiPanel?.let { closePanels(); openPanel(it) }
             "circle" -> {
                 val ic = currentInputConnection ?: return
                 val all = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString() ?: return
@@ -543,6 +584,9 @@ class InfiKeyService : InputMethodService(),
 
     override fun onSettingsTap() = openSettings()
 
+    /** The bar's "ABC" button: leave the open panel, keys come back. */
+    override fun onKeyboardTap() = closePanels()
+
     override fun onEmoji(text: String) {
         prefs.addEmojiRecent(text)
         inputLogic.commitString(text)
@@ -564,8 +608,7 @@ class InfiKeyService : InputMethodService(),
     }
 
     override fun onAskAi(text: String) {
-        togglePanel(clipboardPanel)
-        aiPanel?.runExternalTask(com.infikey.ai.AiPrompts.tldr(text))
+        aiPanel?.let { closePanels(); openPanel(it); it.runExternalTask(com.infikey.ai.AiPrompts.tldr(text)) }
     }
 
     // ---- AI panel callbacks ----
@@ -589,7 +632,8 @@ class InfiKeyService : InputMethodService(),
     }
 
     override fun onPanelClosed() {
-        // keyboard focus returns to typing
+        // the AI panel let go of the keyboard's slot — keys come back
+        showKeyboard()
     }
 
     // ---- voice typing ----
