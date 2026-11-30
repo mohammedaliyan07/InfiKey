@@ -123,12 +123,13 @@ object Transliteration {
     private sealed interface Token {
         data class Cons(val index: Int) : Token
         data class Vowel(val index: Int) : Token
+        /** Characters that are not latin phonetics — kept IN POSITION. */
+        data class Raw(val text: String) : Token
     }
 
     /** Greedy longest-match the latin input into consonant/vowel tokens. */
-    private fun tokenize(input: String): Pair<List<Any>, String> {
-        val tokens = mutableListOf<Any>()
-        val sb = StringBuilder()
+    private fun tokenize(input: String): List<Token> {
+        val tokens = mutableListOf<Token>()
         var i = 0
         while (i < input.length) {
             var matched = false
@@ -140,30 +141,30 @@ object Transliteration {
                 val vi = VOWEL_KEYS.indexOf(piece)
                 if (vi >= 0) { tokens.add(Token.Vowel(vi)); i += len; matched = true; break }
             }
-            if (!matched) { sb.append(input[i]); i++ }
+            if (!matched) { tokens.add(Token.Raw(input[i].toString())); i++ }
         }
-        return tokens to sb.toString()
+        return tokens
     }
 
     /**
      * Transliterate latin text into the script of [layoutId].
      * Consonant clusters get the virama between them ("namaste" → नमस्ते).
-     * Unknown characters pass through unchanged.
+     * Unknown characters pass through unchanged, IN POSITION — they used to
+     * be collected into one prefix and hoisted to the front of the output
+     * ("greetings2u" came out as "2ग्रीतिन्ग्सउ").
      */
     fun translate(input: String, layoutId: String): String {
         val scheme = SCHEMES[layoutId] ?: return input
-        val (tokens, passthrough) = tokenize(input)
-        val out = StringBuilder(passthrough)
+        val out = StringBuilder()
+        val tokens = tokenize(input)
         for ((idx, token) in tokens.withIndex()) {
             when (token) {
+                is Token.Raw -> out.append(token.text)
                 is Token.Cons -> {
                     out.append(scheme.cons[token.index])
                     val nextIsCons = idx + 1 < tokens.size && tokens[idx + 1] is Token.Cons
-                    val atEnd = idx + 1 == tokens.size
-                    if ((nextIsCons || atEnd) && scheme.virama.isNotEmpty() && !scheme.abjad) {
-                        // implicit schwa deletion: write virama only between consonants
-                        if (nextIsCons) out.append(scheme.virama)
-                    }
+                    // implicit schwa deletion: write virama only between consonants
+                    if (nextIsCons) out.append(scheme.virama)
                 }
                 is Token.Vowel -> {
                     val prevIsCons = idx > 0 && tokens[idx - 1] is Token.Cons

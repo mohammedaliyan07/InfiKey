@@ -1,7 +1,6 @@
 package com.infikey.ime
 
 import android.view.inputmethod.InputConnection
-import com.infikey.layout.Layouts
 import com.infikey.layout.Transliteration
 import com.infikey.prefs.Prefs
 
@@ -83,19 +82,24 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
 
     /** A letter key was pressed. */
     fun appendLetter(c: String) {
-        val conn = ic ?: return
-        val translitActive = prefs.translitLang.isNotEmpty() &&
-            Layouts.byId(prefs.translitLang).let { Transliteration.supports(it.id) }
+        if (ic == null) return
         if (composing.length >= MAX_COMPOSING) {
             finishComposing()
         }
         composing.append(c)
-        if (translitActive && composing.any { it.isLetter() && it.code < 0x0900 }) {
-            // live preview: show transliterated output under the cursor
-            val preview = Transliteration.translate(composing.toString(), prefs.translitLang)
-            conn.setComposingText(preview, 1)
+        setComposing(composing.toString())
+    }
+
+    private fun translitActive(): Boolean =
+        prefs.translitLang.isNotEmpty() && Transliteration.supports(prefs.translitLang)
+
+    /** Writes the composing region, showing the translit preview when active. */
+    private fun setComposing(text: String) {
+        val conn = ic ?: return
+        if (translitActive() && text.any { it.isLetter() && it.code < 0x0900 }) {
+            conn.setComposingText(Transliteration.translate(text, prefs.translitLang), 1)
         } else {
-            conn.setComposingText(composing.toString(), 1)
+            conn.setComposingText(text, 1)
         }
     }
 
@@ -107,20 +111,34 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
             ic?.commitText(replacement, 1)
             return
         }
-        val translitActive = prefs.translitLang.isNotEmpty() &&
-            Transliteration.supports(prefs.translitLang)
         // autocorrect runs a dictionary scan — do it once, not twice
         val fixed = if (prefs.autoCorrect) suggestions.correct(raw) else null
         val final = when {
-            translitActive -> Transliteration.translate(raw, prefs.translitLang)
+            translitActive() -> Transliteration.translate(raw, prefs.translitLang)
             fixed != null -> fixed
             else -> raw
         }
+        // The field displays either the raw composing text or (translit) its
+        // preview. End the region, remove exactly what it showed, then commit
+        // the final word once — finishComposing alone left the raw text in the
+        // field and the commit appended the corrected word AGAIN: every word
+        // was written doubled.
+        val inField = if (translitActive()) Transliteration.translate(raw, prefs.translitLang) else raw
         conn.finishComposingText()
+        val shown = conn.getTextBeforeCursor(inField.length, 0)?.toString().orEmpty()
+        if (shown == inField) conn.deleteSurroundingText(inField.length, 0)
         ic?.commitText(final, 1)
         commitToHistory(final)
         composing.clear()
         if (replacement.isNotEmpty()) ic?.commitText(replacement, 1)
+    }
+
+    /** Double-space period: swaps the space the first tap inserted for ". ". */
+    fun commitPeriod() {
+        val conn = ic ?: return
+        val before = conn.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+        if (before == " ") conn.deleteSurroundingText(1, 0)
+        conn.commitText(". ", 1)
     }
 
     /** Smart backspace: kill composing char first, else delete one grapheme cluster. */
@@ -128,7 +146,7 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
         val conn = ic ?: return
         if (composing.isNotEmpty()) {
             composing.deleteCharAt(composing.length - 1)
-            conn.setComposingText(composing.toString(), 1)
+            setComposing(composing.toString()) // keep the translit preview, not raw latin
             return
         }
         val before = conn.getTextBeforeCursor(12, 0)?.toString() ?: ""
@@ -173,14 +191,20 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
     /** Accepts a suggestion, replacing the composing word. */
     fun acceptSuggestion(word: String) {
         val conn = ic ?: return
-        val wasComposing = composing.isNotEmpty()
-        conn.finishComposingText()
-        if (wasComposing) {
-            // remove raw composing text, insert suggestion
-            conn.deleteSurroundingText(composing.length, 0)
+        if (composing.isNotEmpty()) {
+            // remove exactly what the region displayed — raw latin or the
+            // translit preview (different lengths); a blind
+            // deleteSurroundingText(composing.length) ate a char of the
+            // previous word in translit mode
+            val inField = if (translitActive())
+                Transliteration.translate(composing.toString(), prefs.translitLang)
+            else composing.toString()
+            conn.finishComposingText()
+            val shown = conn.getTextBeforeCursor(inField.length, 0)?.toString().orEmpty()
+            if (shown == inField) conn.deleteSurroundingText(inField.length, 0)
         }
-        composing.clear()
         ic?.commitText(word, 1)
+        composing.clear()
         commitToHistory(word)
     }
 
