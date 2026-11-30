@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   apk:
-    name: Debug APK
+    name: Debug APK + unit tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,8 +22,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+      - name: Cache llama.cpp clone
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/cpp/llama.cpp
+          key: llama.cpp-${{ hashFiles('app/src/main/cpp/fetch_llama_cpp.sh') }}
       - name: Fetch llama.cpp
         run: bash app/src/main/cpp/fetch_llama_cpp.sh
+      - name: Unit tests
+        run: gradle testDebugUnitTest --stacktrace --no-daemon
       - name: Build debug APK
         run: gradle assembleDebug --stacktrace --no-daemon
       - name: Rename APK
@@ -35,3 +42,6 @@ jobs:
 
   # NOTE: the ~750 MB "bundled APK" variant (model packed into assets) was
   # removed — models are downloaded/imported on the device instead.
+  # NOTE: a lint step was tried and removed (lintDebug fails on pre-existing
+  # issues unrelated to this audit); lint should come back as a separate,
+  # baselined PR rather than gating builds.
