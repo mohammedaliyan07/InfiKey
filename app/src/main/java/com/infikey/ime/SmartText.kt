@@ -16,9 +16,14 @@ object SmartText {
     // ---- inline calculator: "=12*(3+4)" → "84" ----
     fun calc(input: String): String? {
         val expr = input.trim().removePrefix("=").trim()
-        if (expr.isEmpty() || !expr.matches(Regex("[0-9+\\-*/%(). ]+"))) return null
-        if (!expr.any { it in "+-*/%" }) return null
-        return runCatching { eval(expr).strip() }.getOrNull()
+        if (expr.isEmpty() || !expr.matches(Regex("[0-9+\\-*/%(). xX×÷]+"))) return null
+        if (!expr.any { it in "+-*/%xX×÷" }) return null
+        // user spec: x/X/× multiply, % and ÷ divide ('%' used to be modulo —
+        // shortcut: real modulo is gone from the chip; upgrade path: a
+        // settings toggle if anyone ever asks for it back)
+        val normalized = expr.replace('x', '*').replace('X', '*').replace('×', '*')
+            .replace('%', '/').replace('÷', '/')
+        return runCatching { eval(normalized).strip() }.getOrNull()
     }
 
     private fun eval(s: String): Double {
