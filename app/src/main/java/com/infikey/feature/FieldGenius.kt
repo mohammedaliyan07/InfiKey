@@ -33,9 +33,7 @@ object FieldGenius {
     data class FieldInfo(val kind: Kind, val hint: String, val packageName: String)
 
     fun analyse(editorInfo: EditorInfo?, packageName: String, fieldLabel: String? = null): FieldInfo {
-        val hint = fieldLabel
-            ?: editorInfo?.hintText?.toString()
-            ?: editorInfo?.packageName?.let { null } ?: ""
+        val hint = fieldLabel ?: editorInfo?.hintText?.toString() ?: ""
         val kind = classify(editorInfo, hint)
         return FieldInfo(kind, hint, packageName)
     }
@@ -61,26 +59,6 @@ object FieldGenius {
             else -> Kind.NORMAL
         }
     }
-
-    /** True → never send this field's text to any AI engine. */
-    fun isBlocked(info: FieldInfo) = info.kind.privacy == Privacy.BLOCKED
-
-    /** Facts the AI may use when filling forms (kept locally, user-editable). */
-    fun formFacts(): List<String> {
-        // Lives in prefs so the user can edit; never auto-submitted without AI request.
-        return listOf(
-            "Full name: (set in InfiKey Settings → AI → Form facts)",
-            "Email: (set in InfiKey Settings → AI → Form facts)",
-            "Phone: (set in InfiKey Settings → AI → Form facts)"
-        )
-    }
-
-    /** Chat app detection for reply-chips auto-suggestion. */
-    fun isChatApp(pkg: String): Boolean = pkg.contains("whatsapp", true) ||
-        pkg.contains("telegram", true) || pkg.contains("messenger", true) ||
-        pkg.contains("signal", true) || pkg.contains("instagram", true) ||
-        pkg.contains("discord", true) || pkg.contains("gboard", false).not() && pkg.contains("sms", true) ||
-        pkg.endsWith(".mms", true)
 
     /** Bundle from EditorInfo.extras used by some apps to label fields. */
     fun labelFromExtras(extras: Bundle?): String? =

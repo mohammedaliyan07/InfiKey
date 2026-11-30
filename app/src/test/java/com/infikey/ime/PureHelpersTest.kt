@@ -18,6 +18,14 @@ class SmartTextTest {
     }
 
     @Test
+    fun `unary minus binds to its operand`() {
+        assertEquals("-6", SmartText.calc("=3*-2"))
+        assertEquals("-2", SmartText.calc("=-5+3"))
+        assertEquals("7", SmartText.calc("=5--2"))
+        assertEquals("-14", SmartText.calc("=(3+4)*-2"))
+    }
+
+    @Test
     fun `calculator rejects garbage`() {
         assertNull(SmartText.calc("=abc"))
         assertNull(SmartText.calc("=1/0"))
@@ -31,6 +39,22 @@ class SmartTextTest {
         assertEquals("12,34,567", SmartText.lakh("1234567"))
         assertEquals("1,00,000", SmartText.lakh("100000"))
         assertEquals("-12,34,567", SmartText.lakh("-1234567"))
+    }
+
+    @Test
+    fun `safe grapheme delete keeps emoji clusters whole`() {
+        assertEquals(4, SmartText.clusterLen("\uD83D\uDC4B\uD83C\uDFFD"))          // 👋🏽 base + skin tone
+        assertEquals(3, SmartText.clusterLen("✋\uD83C\uDFFD"))                       // ✋🏽 BMP base + skin tone
+        assertEquals(4, SmartText.clusterLen("\uD83C\uDDEE\uD83C\uDDF3"))          // 🇮🇳 two regional indicators
+        assertEquals(4, SmartText.clusterLen("\uD83C\uDDEE\uD83C\uDDF3\uD83C\uDDFA\uD83C\uDDF8")) // one flag of two
+        assertEquals(3, SmartText.clusterLen("1\uFE0F\u20E3"))                      // 1️⃣ keycap
+        assertEquals(2, SmartText.clusterLen("❤\uFE0F"))                            // ❤️
+        assertEquals(8, SmartText.clusterLen("\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67")) // 👨‍👩‍👧
+        assertEquals(2, SmartText.clusterLen("\uD83D\uDE42"))                       // 🙂 plain pair
+        assertEquals(1, SmartText.clusterLen("e"))
+        assertEquals(2, SmartText.clusterLen("की"))                                  // base + matra
+        assertEquals(4, SmartText.clusterLen("नमस्ते"))                              // स्ते = one grapheme
+        assertEquals(3, SmartText.clusterLen("क्क"))                                 // consonant+virama+consonant
     }
 }
 

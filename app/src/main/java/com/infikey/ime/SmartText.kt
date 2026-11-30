@@ -43,8 +43,13 @@ object SmartText {
                 t == ")" -> { while (ops.isNotEmpty() && ops.last() != '(') apply(); ops.removeLastOrNull() }
                 else -> {
                     val unary = t == "-" && (prev.isEmpty() || prev in listOf("+", "-", "*", "/", "%", "("))
-                    if (unary) out.addLast(0.0)
-                    while (ops.isNotEmpty() && ops.last() != '(' && precedence(ops.last()) >= precedence(t[0])) apply()
+                    if (unary) {
+                        // unary minus binds to its operand: running the
+                        // precedence loop here collapsed "3*-2" into (3*0)-2
+                        out.addLast(0.0)
+                    } else {
+                        while (ops.isNotEmpty() && ops.last() != '(' && precedence(ops.last()) >= precedence(t[0])) apply()
+                    }
                     ops.addLast(t[0])
                 }
             }
@@ -56,7 +61,9 @@ object SmartText {
 
     private fun Double.strip(): String =
         if (this == floor(this) && !isInfinite() && kotlin.math.abs(this) < 1e15) toLong().toString()
-        else "%.4f".format(this).trimEnd('0').trimEnd('.')
+        // Locale.US: the default locale writes "12,5" in comma-decimal locales
+        // and the chip then commits that comma-laden string into the field
+        else String.format(java.util.Locale.US, "%.4f", this).trimEnd('0').trimEnd('.')
 
     /** 1234567 → "12,34,567" — Indian lakh/crore digit grouping. */
     fun lakh(digits: String): String {
@@ -160,21 +167,48 @@ object SmartText {
         if (before.isEmpty()) return 0
         var end = before.length
         var count = 0
-        // 1) trailing combining marks, joiners and emoji modifiers
+        // 1) trailing combining / enclosing marks, joiners and selectors
         while (end > 0) {
             val c = before[end - 1]
             val t = Character.getType(c)
             if (c.code == 0x200C || c.code == 0x200D || c.code == 0xFE0F || c.code == 0xFE0E ||
                 t == Character.NON_SPACING_MARK.toInt() ||
-                t == Character.COMBINING_SPACING_MARK.toInt()
+                t == Character.COMBINING_SPACING_MARK.toInt() ||
+                t == Character.ENCLOSING_MARK.toInt()   // U+20E3 keycap
             ) { end--; count++ } else break
         }
         // 2) one base code point (surrogate-pair aware)
+        var baseCp = 0
         if (end > 0) {
             val c = before[end - 1]
-            if (Character.isLowSurrogate(c) && end >= 2 && Character.isHighSurrogate(before[end - 2])) {
-                count += 2; end -= 2
-            } else { count++; end-- }
+            val paired = Character.isLowSurrogate(c) && end >= 2 &&
+                Character.isHighSurrogate(before[end - 2])
+            baseCp = if (paired) Character.toCodePoint(before[end - 2], c) else c.code
+            count += if (paired) 2 else 1
+            end -= if (paired) 2 else 1
+            // 2b) a skin-tone modifier (U+1F3FB–1F3FF) pulls its emoji base
+            //     along — deleting 👋🏽 used to split base and tone in half
+            if (baseCp in 0x1F3FB..0x1F3FF && end >= 1) {
+                if (end >= 2 && Character.isHighSurrogate(before[end - 2]) &&
+                    Character.isLowSurrogate(before[end - 1])
+                ) { count += 2; end -= 2 } else { count++; end-- }
+            }
+            // 2c) a flag's second regional indicator pulls the first half along
+            if (baseCp in 0x1F1E6..0x1F1FF && end >= 2) {
+                val hi = before[end - 2]
+                val lo = before[end - 1]
+                if (Character.isHighSurrogate(hi) && Character.isLowSurrogate(lo) &&
+                    Character.toCodePoint(hi, lo) in 0x1F1E6..0x1F1FF
+                ) { count += 2; end -= 2 }
+            }
+            // 2d) consonant+virama pairs stacked before the base (स्ते is one
+            //     grapheme) — deleting used to leave a dangling halant
+            while (end >= 2) {
+                val c2 = before[end - 1]
+                if (Character.getType(c2) == Character.NON_SPACING_MARK.toInt() &&
+                    before[end - 2].isLetter()
+                ) { count += 2; end -= 2 } else break
+            }
         }
         // 3) ZWJ-joined sequence (👨‍👩‍👧): keep consuming the previous cluster
         if (end > 0 && before[end - 1].code == 0x200D) count += clusterLen(before.substring(0, end))
