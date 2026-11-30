@@ -88,10 +88,6 @@ Java_com_infikey_ai_LlamaBridge_nativeGenerate(
     Job* job = asJob(handle);
     if (!job || !callback) return JNI_FALSE;
     g_cancel = false;
-    // #3: clear the KV cache at the start of every generation so the context
-    // window never fills up across repeated generations (AI "fails after a few
-    // generations" otherwise).
-    llama_kv_cache_clear(job->ctx);
 
     std::string promptStr = jstrToStd(env, prompt);
     std::string stopStr = jstrToStd(env, stop);

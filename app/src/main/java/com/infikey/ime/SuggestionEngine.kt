@@ -84,7 +84,7 @@ class SuggestionEngine(private val context: Context) {
         if (w.isEmpty() || w.contains(' ')) return
         val isNew = !userWords.containsKey(w)
         userWords[w] = (userWords[w] ?: MAX_DICT) + 1
-        if (userWords.size > MAX_USER_WORDS) userWords.remove(userWords.firstKey())
+        if (userWords.size > MAX_USER_WORDS) userWords.remove(userWords.keys.first())
         // only persist on first sight: the prefs set tracks membership, not count
         if (isNew) {
             val sp = context.getSharedPreferences("infikey", Context.MODE_PRIVATE)
@@ -203,7 +203,7 @@ class SuggestionEngine(private val context: Context) {
             else list.add(nxt to 1)
             if (list.size > 20) list.removeAt(0)
         }
-        if (bigrams.size > MAX_BIGRAM_KEYS) bigrams.remove(bigrams.firstKey())
+        if (bigrams.size > MAX_BIGRAM_KEYS) bigrams.remove(bigrams.keys.first())
     }
 
     /** Adds dictionary letters for glide scoring. */
