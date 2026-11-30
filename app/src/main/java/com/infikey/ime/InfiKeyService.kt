@@ -41,6 +41,9 @@ class InfiKeyService : InputMethodService(),
         private const val MODE_SYM1 = 1
         private const val MODE_SYM2 = 2
         private const val TAG = "InfiKeyService"
+
+        /** MainActivity extra: show the system RECORD_AUDIO prompt on launch. */
+        const val EXTRA_REQUEST_RECORD_AUDIO = "request_record_audio"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -143,6 +146,9 @@ class InfiKeyService : InputMethodService(),
         runCatching { applyLayout(prefs.activeLayoutId) }
             .onFailure { Log.w(TAG, "layout apply failed", it) }
         keyboardView?.refreshTypeface()
+        val tf = barTypeface()
+        suggestionBar?.setTypeface(tf)
+        aiPanel?.setTypeface(tf)
         return container
     }
 
@@ -234,7 +240,9 @@ class InfiKeyService : InputMethodService(),
         val best = scored.firstOrNull()
         if (best != null) {
             inputLogic.acceptSuggestion(best)
-            suggestionBar?.showSuggestions(scored)
+            // next-word predictions — showing the raw glide alternatives here
+            // was misleading: tapping one would APPEND another word
+            updateSuggestions()
         }
     }
 
@@ -334,12 +342,13 @@ class InfiKeyService : InputMethodService(),
     }
 
     private fun handleSpace() {
-        // double-tap space → period
+        // double-tap space → period; the first tap's space is swapped for
+        // ". " so "hello " + space reads "hello. " (not "hello . ")
         val now = System.currentTimeMillis()
         if (prefs.feature("double_space") && now - lastSpaceTap < 320 &&
             inputLogic.composingText().isEmpty()
         ) {
-            inputLogic.commitString(". ")
+            inputLogic.commitPeriod()
             lastSpaceTap = 0L
             return
         }
@@ -591,6 +600,24 @@ class InfiKeyService : InputMethodService(),
             android.widget.Toast.makeText(this, "No speech service installed", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
+        // Android 12+ refuses SpeechRecognizer without a RUNTIME microphone
+        // grant; an IME service cannot show the dialog, so route through the
+        // settings app once and let the user tap the mic again after
+        if (androidx.core.content.ContextCompat.checkSelfPermission(
+                this, android.Manifest.permission.RECORD_AUDIO
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            android.widget.Toast.makeText(
+                this, "Allow the microphone in the next screen, then tap the mic again",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+            startActivity(
+                Intent(this, com.infikey.settings.MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(EXTRA_REQUEST_RECORD_AUDIO, true)
+            )
+            return
+        }
         speech?.destroy()
         speech = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
@@ -638,5 +665,22 @@ class InfiKeyService : InputMethodService(),
             keyboardView?.refreshTypeface()
             keyboardView?.setOneHanded(prefs.oneHanded)
         }
+        // the font pick must reach the whole keyboard, not just the keys
+        val tf = barTypeface()
+        suggestionBar?.setTypeface(tf)
+        aiPanel?.setTypeface(tf)
+    }
+
+    /** User font for the bar/panel text; system faces on Indic scripts
+     *  (shortcut: mirrors KeyboardView's INDIC_IDS list — ceiling: the two
+     *  lists can drift; upgrade path: move the rule into a shared helper). */
+    private fun barTypeface(): android.graphics.Typeface? {
+        val id = prefs.activeLayoutId
+        val indic = setOf(
+            "devanagari", "bengali", "tamil", "telugu", "kannada", "malayalam",
+            "gujarati", "gurmukhi", "odia", "urdu", "ol_chiki"
+        )
+        if (prefs.feature("indic_fonts") && id in indic) return null
+        return runCatching { com.infikey.Global.fonts.typeface(prefs.fontId) }.getOrNull()
     }
 }
