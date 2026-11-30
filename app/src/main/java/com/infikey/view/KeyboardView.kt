@@ -70,6 +70,9 @@ class KeyboardView(context: Context) : View(context) {
     private val hintTextPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ripplePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bgDrawPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bgClipPath = Path()
+    private val fullRect = RectF()
 
     private var rippleKey: com.infikey.layout.Key? = null
     private var rippleAlpha = 0f
@@ -85,6 +88,11 @@ class KeyboardView(context: Context) : View(context) {
     private var glideArmed = false
     private var downX = 0f
     private var downY = 0f
+
+    // hold-to-delete: the backspace key has no accents popup, so the generic
+    // long-press path did NOTHING on it — holding deleted exactly one char
+    private var repeatRunnable: Runnable? = null
+    private var repeatDelay = 0L
 
     // glide trail (#3) — visible stroke that follows the finger
     private val trailPoints = mutableListOf<Pair<Float, Float>>()
@@ -152,16 +160,49 @@ class KeyboardView(context: Context) : View(context) {
         }
     })
 
-    private val longPressRunnable = Runnable { showPopup(activeKey) }
+    private val longPressRunnable = Runnable {
+        val k = activeKey ?: return@Runnable
+        if (k.action == com.infikey.layout.KeyAction.BACKSPACE) {
+            // hold = continuous delete, accelerating — the standard keyboard
+            // behavior that was completely missing on this key
+            longPressFired = true
+            haptic()
+            startRepeat()
+        } else showPopup(k)
+    }
 
     init {
-        setLayerType(LAYER_TYPE_SOFTWARE, null) // needed for blur shadows
+        // BlurMaskFilter draws on the hardware canvas since API 28 (P); before
+        // that it needs a software layer. The unconditional software layer
+        // pushed EVERY frame — 30+ blurred key shadows per redraw — through
+        // the CPU, which is what made the keys feel laggy/janky to type on.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) setLayerType(LAYER_TYPE_SOFTWARE, null)
         contentDescription = "InfiKey keyboard" // TalkBack announcement
         textPaint.textAlign = Paint.Align.CENTER
         hintTextPaint.textAlign = Paint.Align.CENTER
         hintTextPaint.textSize = resources.displayMetrics.density * 9f
         ripplePaint.style = Paint.Style.FILL
         refreshTypeface()
+    }
+
+    /** Hold-backspace loop: repeats the delete faster the longer it holds. */
+    private fun startRepeat() {
+        stopRepeat()
+        repeatDelay = 55L
+        val r = object : Runnable {
+            override fun run() {
+                callbacks?.onKey("", com.infikey.layout.KeyAction.BACKSPACE)
+                repeatDelay = maxOf(25L, repeatDelay - 3L) // accelerate, floor at 25 ms
+                postDelayed(this, repeatDelay)
+            }
+        }
+        repeatRunnable = r
+        postDelayed(r, repeatDelay)
+    }
+
+    private fun stopRepeat() {
+        repeatRunnable?.let { removeCallbacks(it) }
+        repeatRunnable = null
     }
 
     fun refreshTypeface() {
@@ -345,9 +386,8 @@ class KeyboardView(context: Context) : View(context) {
         val pulse = 0.5f - 0.5f * kotlin.math.cos(breathe * 2f * Math.PI.toFloat())
         shadowPaint.color = withAlpha(theme.accent, (0.10f + 0.10f * pulse))
         shadowPaint.maskFilter = BlurMaskFilter(d * 10f, BlurMaskFilter.Blur.NORMAL)
-        canvas.drawRoundRect(
-            RectF(0f, 0f, width.toFloat(), height.toFloat()), radius, radius, shadowPaint
-        )
+        fullRect.set(0f, 0f, width.toFloat(), height.toFloat())
+        canvas.drawRoundRect(fullRect, radius, radius, shadowPaint)
         shadowPaint.maskFilter = BlurMaskFilter(d * 3f, BlurMaskFilter.Blur.NORMAL)
         postInvalidateOnAnimation()
     }
@@ -390,11 +430,13 @@ class KeyboardView(context: Context) : View(context) {
                 bgCacheKey = key
             }
             val dim = if (fx) prefs.bgDim else 0f
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { alpha = ((1f - dim) * 255).toInt() }
+            bgDrawPaint.alpha = ((1f - dim) * 255).toInt()
             canvas.save()
-            val clip = Path().apply { addRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), radius.toFloat(), radius.toFloat(), Path.Direction.CW) }
-            canvas.clipPath(clip)
-            canvas.drawBitmap(bgCache!!, 0f, 0f, paint)
+            bgClipPath.reset()
+            fullRect.set(0f, 0f, width.toFloat(), height.toFloat())
+            bgClipPath.addRoundRect(fullRect, radius, radius, Path.Direction.CW)
+            canvas.clipPath(bgClipPath)
+            canvas.drawBitmap(bgCache!!, 0f, 0f, bgDrawPaint)
             canvas.restore()
         }.onFailure { Log.w(TAG, "bg image failed", it) }
     }
@@ -403,6 +445,7 @@ class KeyboardView(context: Context) : View(context) {
         bgCache?.recycle()
         bgCache = null
         bgCacheKey = null
+        stopRepeat()
         super.onDetachedFromWindow()
     }
 
@@ -413,8 +456,10 @@ class KeyboardView(context: Context) : View(context) {
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.action == MotionEvent.ACTION_DOWN) {
-            // a stale long-press popup must never linger over fresh touches
+            // a stale long-press popup or repeat loop must never linger over
+            // fresh touches
             popup?.dismiss()
+            stopRepeat()
             downX = event.x
             downY = event.y
             // ARM a glide instead of starting it: GlideTracker.finish() needs
@@ -456,6 +501,7 @@ class KeyboardView(context: Context) : View(context) {
                     glideArmed = false
                     glideMode = true
                     removeCallbacks(longPressRunnable)
+                    stopRepeat()
                     popup?.dismiss()
                     activeKey = null
                     rippleKey = null
@@ -467,6 +513,7 @@ class KeyboardView(context: Context) : View(context) {
                 val now = keyRects.firstOrNull { it.first.contains(event.x, event.y) }?.second
                 if (now != activeKey) {
                     removeCallbacks(longPressRunnable)
+                    stopRepeat()
                     activeKey = now
                     activeKey?.let { ripple(it) }
                 }
@@ -501,7 +548,13 @@ class KeyboardView(context: Context) : View(context) {
                     !backspaceLastX.isNaN()
                 ) {
                     val dxm = event.x - backspaceLastX
-                    if (dxm < 0) backspaceAccum -= dxm else backspaceAccum = 0f
+                    if (dxm < 0) {
+                        backspaceAccum -= dxm
+                        // a leftward slide is the swipe gesture — cancel the
+                        // hold-repeat so the two delete paths never double-fire
+                        removeCallbacks(longPressRunnable)
+                        stopRepeat()
+                    } else backspaceAccum = 0f
                     backspaceLastX = event.x
                     if (prefs.feature("swipe_delete")) {
                         val step = resources.displayMetrics.density * 60f
@@ -514,6 +567,7 @@ class KeyboardView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(longPressRunnable)
+                stopRepeat()
                 glideArmed = false
                 val k = activeKey
                 activeKey = null
@@ -529,6 +583,7 @@ class KeyboardView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(longPressRunnable)
+                stopRepeat()
                 glideArmed = false
                 activeKey = null
                 rippleKey = null
