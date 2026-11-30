@@ -16,7 +16,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.animation.AnimationUtils
 import com.infikey.prefs.Prefs
-import com.infikey.theme.ThemeEngine
 import kotlin.math.abs
 
 /**
@@ -47,19 +46,20 @@ class KeyboardView(context: Context) : View(context) {
     var callbacks: Callbacks? = null
 
     private val prefs = Prefs(context)
-    private val themes = ThemeEngine(context)
-    private val theme get() = themes.current()
+    // read the SHARED theme engine: this view's own ThemeEngine cached the
+    // theme forever — picking a new theme in settings never reached the
+    // keyboard until the process was killed
+    private val theme get() = com.infikey.Global.themes.current()
 
     // layout geometry
     private var layout: com.infikey.layout.Layout? = null
     private val keyRects = mutableListOf<Pair<RectF, com.infikey.layout.Key>>()
     private var keyH = 0f
     private var gap = 0f
-    private var contentLeft = 0f
-    private var contentRight = 0f
     private var shiftOn = false
     private var capsLocked = false
-    private var oneHandedShift = 0f
+    /** One-handed dock: -1 = left edge, 0 = off, +1 = right edge. */
+    private var oneHandedDock = 0f
 
     // paints
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -204,12 +204,12 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     fun setOneHanded(mode: String) {
-        oneHandedShift = when (mode) {
-            "left" -> resources.displayMetrics.widthPixels * -0.06f
-            "right" -> resources.displayMetrics.widthPixels * 0.06f
+        oneHandedDock = when (mode) {
+            "left" -> -1f
+            "right" -> 1f
             else -> 0f
         }
-        // the shift is baked into the key rects — recompute, or the keyboard
+        // the dock is baked into the key rects — recompute, or the keyboard
         // keeps drawing (and hit-testing) at the old position
         if (width > 0 && height > 0) computeKeyRects(width, height)
         invalidate()
@@ -239,17 +239,20 @@ class KeyboardView(context: Context) : View(context) {
         gap = d * 4f
         keyH = (h - (l.main.size + 1) * gap - d * 8) / l.main.size
         val margin = d * 3f
-        contentLeft = margin + oneHandedShift
-        contentRight = w - margin + oneHandedShift
-        val usable = contentRight - contentLeft
+        // one-handed (#68): narrow the rows to 88% and DOCK to the chosen edge.
+        // The old translate-the-rects approach pushed the outer keys off-screen
+        // — invisible and untappable.
+        val full = w - 2 * margin
+        val usable = if (oneHandedDock == 0f) full else full * 0.88f
+        var x = margin + (if (oneHandedDock > 0) full - usable else 0f)
         var y = gap + d * 4
         for (row in l.main) {
             val totalWeight = row.keys.sumOf { it.width.toDouble() }.toFloat()
-            var x = contentLeft
+            var cx = x
             for (key in row.keys) {
                 val kw = usable * (key.width / totalWeight) - gap
-                keyRects.add(RectF(x, y, x + kw, y + keyH) to key)
-                x += kw + gap
+                keyRects.add(RectF(cx, y, cx + kw, y + keyH) to key)
+                cx += kw + gap
             }
             y += keyH + gap
         }
@@ -351,41 +354,56 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun displayLabel(key: com.infikey.layout.Key): String = when (key.action) {
         com.infikey.layout.KeyAction.SPACE -> key.label
-        com.infikey.layout.KeyAction.SHIFT ->
-            if (capsLocked) "\u21E7" else if (shiftOn) "\u21E7" else "\u21E7"
+        com.infikey.layout.KeyAction.SHIFT -> "\u21E7" // caps state shows via the accent overlay
         else -> if (shiftOn && layout?.hasCase == true && key.label.length == 1) key.label.uppercase() else key.label
     }
+
+    // decoded background, reused across frames — decodeFile + createScaledBitmap
+    // inside onDraw re-read a multi-MP photo on EVERY touch move and janked
+    // the whole keyboard (shortcut: the full-size image is decoded once;
+    // upgrade path: sample-size decode for huge photos)
+    private var bgCache: android.graphics.Bitmap? = null
+    private var bgCacheKey: String? = null
 
     private fun drawBackgroundImage(canvas: Canvas, radius: Float) {
         val path = prefs.bgImagePath
         if (path.isEmpty()) return
         if (!prefs.feature("photo_keyboard")) return
         runCatching {
-            val bmp = android.graphics.BitmapFactory.decodeFile(path) ?: return
-            // blur & dim sliders (#26) only affect the backdrop when enabled
+            // dim is paint alpha (cheap, live); blur changes need a re-scale
             val fx = prefs.feature("blur_dim")
+            val key = "$path|${width}x$height|${if (fx) prefs.bgBlur else 0f}"
+            if (key != bgCacheKey || bgCache == null) {
+                val bmp = android.graphics.BitmapFactory.decodeFile(path) ?: return
+                val pre = if (fx && prefs.bgBlur > 1f) {
+                    val f = 1f / (prefs.bgBlur / 4f).coerceIn(1f, 16f)
+                    android.graphics.Bitmap.createScaledBitmap(
+                        bmp, (bmp.width * f).toInt().coerceAtLeast(1),
+                        (bmp.height * f).toInt().coerceAtLeast(1), true
+                    )
+                } else bmp
+                val scaled = android.graphics.Bitmap.createScaledBitmap(pre, width, height, true)
+                if (pre !== bmp) pre.recycle()
+                bmp.recycle()
+                bgCache?.recycle()
+                bgCache = scaled
+                bgCacheKey = key
+            }
             val dim = if (fx) prefs.bgDim else 0f
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { alpha = ((1f - dim) * 255).toInt() }
-            // blur (#25): downscale then upscale — cheap, real-looking softening
-            val pre = if (fx && prefs.bgBlur > 1f) {
-                val f = 1f / (prefs.bgBlur / 4f).coerceIn(1f, 16f)
-                android.graphics.Bitmap.createScaledBitmap(
-                    bmp, (bmp.width * f).toInt().coerceAtLeast(1),
-                    (bmp.height * f).toInt().coerceAtLeast(1), true
-                )
-            } else bmp
-            val scaled = android.graphics.Bitmap.createScaledBitmap(
-                pre, width, height, true
-            )
-            if (pre !== bmp) pre.recycle()
             canvas.save()
             val clip = Path().apply { addRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), radius.toFloat(), radius.toFloat(), Path.Direction.CW) }
             canvas.clipPath(clip)
-            canvas.drawBitmap(scaled, 0f, 0f, paint)
+            canvas.drawBitmap(bgCache!!, 0f, 0f, paint)
             canvas.restore()
-            scaled.recycle()
-            bmp.recycle()
         }.onFailure { Log.w(TAG, "bg image failed", it) }
+    }
+
+    override fun onDetachedFromWindow() {
+        bgCache?.recycle()
+        bgCache = null
+        bgCacheKey = null
+        super.onDetachedFromWindow()
     }
 
     private fun withAlpha(color: Int, alpha: Float): Int =
@@ -676,10 +694,5 @@ class KeyboardView(context: Context) : View(context) {
             }
         }
         holder.startAnimation(AnimationUtils.loadAnimation(context, android.R.anim.fade_in))
-    }
-
-    fun dismissPopup() {
-        popup?.dismiss()
-        popup = null
     }
 }
