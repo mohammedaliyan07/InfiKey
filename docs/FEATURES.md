@@ -86,7 +86,7 @@ Features marked *off* by default are opt-in so the first-run keyboard stays clea
 | 20 | Double-space period | Tap space twice for a full stop | on |
 | 21 | Voice typing | System speech-to-text | on |
 | 22 | Double-tap caps lock | Lock caps with two shift taps | on |
-| 23 | Swipe-to-delete | Slide left on backspace to wipe fast | off |
+| 23 | Swipe-to-delete | Slide left on backspace to wipe fast | on |
 | 24 | Swipe spacebar → switch language | Slide left/right to change script | on |
 
 ## Languages & Scripts (16)
