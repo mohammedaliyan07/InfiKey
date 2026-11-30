@@ -27,7 +27,15 @@ object SmartText {
     }
 
     private fun eval(s: String): Double {
-        val tokens = Regex("\\d+\\.?\\d*|[+\\-*/%()]").findAll(s).map { it.value }.toList()
+        // \.\d+ joins the token set so leading-dot decimals (".5+1") tokenize
+        // whole — the old pattern skipped the lone dot and evaluated the
+        // leftover digits ("5"+"+1" = 6)
+        val tokens = Regex("\\d+\\.?\\d*|\\.\\d+|[+\\-*/%()]").findAll(s).map { it.value }.toList()
+        // tokenize must cover the whole expression: a stray dot ("..5+1")
+        // used to be silently dropped and the rest evaluated on its own
+        if (tokens.joinToString("").length != s.replace(" ", "").length) {
+            throw ArithmeticException("unmatched input")
+        }
         val out = ArrayDeque<Double>()
         val ops = ArrayDeque<Char>()
         fun precedence(c: Char) = when (c) { '+', '-' -> 1; '*', '/', '%' -> 2; else -> 0 }
@@ -43,7 +51,13 @@ object SmartText {
         for (t in tokens) {
             val num = t.toDoubleOrNull()
             when {
-                num != null -> out.addLast(num)
+                num != null -> {
+                    // two adjacent number literals ("5..2" tokenizes as "5."
+                    // + ".2") never form a valid expression — reject instead
+                    // of evaluating the leftover digits
+                    if (prev.toDoubleOrNull() != null) throw ArithmeticException("adjacent numbers")
+                    out.addLast(num)
+                }
                 t == "(" -> ops.addLast('(')
                 t == ")" -> { while (ops.isNotEmpty() && ops.last() != '(') apply(); ops.removeLastOrNull() }
                 else -> {

@@ -41,6 +41,17 @@ class SmartTextTest {
     }
 
     @Test
+    fun `calculator reads leading dot decimals and rejects broken ones`() {
+        // the tokenizer used to skip a lone dot: ".5+1" evaluated as "5+1" = 6
+        assertEquals("1.5", SmartText.calc(".5+1"))
+        assertEquals("1", SmartText.calc("0.5x2"))
+        // stray dots and adjacent literals are garbage — rejected, never guessed
+        assertNull(SmartText.calc("5..2+1"))
+        assertNull(SmartText.calc("1.2.3+4"))
+        assertNull(SmartText.calc("..5+1"))
+    }
+
+    @Test
     fun `calculator rejects garbage`() {
         assertNull(SmartText.calc("=abc"))
         assertNull(SmartText.calc("=1/0"))
