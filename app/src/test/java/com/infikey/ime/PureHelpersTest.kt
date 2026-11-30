@@ -25,8 +25,8 @@ class SmartTextTest {
         assertEquals("15", SmartText.calc("5×3"))
         assertEquals("5", SmartText.calc("10%2"))
         assertEquals("4", SmartText.calc("8÷2"))
-        assertEquals("9.4286", SmartText.calc("=10x7%2+8".replace("x7", "x 7"))) // sanity: raw form below
-        assertEquals("9.4286", SmartText.calc("10 % 7 + 8"))
+        // mixed aliases keep precedence: 10×7÷2+8 = 43
+        assertEquals("43", SmartText.calc("10x7%2+8"))
         // words that merely contain an x never become numbers
         assertNull(SmartText.calc("box"))
         assertNull(SmartText.calc("max"))
