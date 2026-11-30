@@ -85,22 +85,21 @@ class CloudEngine(private val endpoint: CloudEndpoint) : AiEngine {
             var lastErr: Exception? = null
             repeat(2) { attempt ->
                 var sent = false
-                try {
-                    val url = URL(endpoint.completionUrl())
-                    val c = (url.openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"
-                        connectTimeout = 15_000
-                        readTimeout = 90_000
-                        doOutput = true
-                        setRequestProperty("Content-Type", "application/json")
-                        setRequestProperty("Accept", "application/json")
-                        if (endpoint.apiKey.isNotBlank()) {
-                            // "Bearer" works for OpenAI-compatible APIs; raw key kept too via custom headers
-                            setRequestProperty("Authorization", "Bearer ${endpoint.apiKey}")
-                        }
-                        endpoint.headers.forEach { (k, v) -> setRequestProperty(k, v) }
-                        conn = this
+                val c = (URL(endpoint.completionUrl()).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 15_000
+                    readTimeout = 90_000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Accept", "application/json")
+                    if (endpoint.apiKey.isNotBlank()) {
+                        // "Bearer" works for OpenAI-compatible APIs; raw key kept too via custom headers
+                        setRequestProperty("Authorization", "Bearer ${endpoint.apiKey}")
                     }
+                    endpoint.headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                    conn = this
+                }
+                try {
                     c.outputStream.use { it.write(body.toString().toByteArray()); sent = true }
                     val code = c.responseCode
                     val resp = (if (code in 200..299) c.inputStream else c.errorStream)
@@ -125,6 +124,8 @@ class CloudEngine(private val endpoint: CloudEndpoint) : AiEngine {
                     }
                     lastErr = e
                     Log.w(TAG, "cloud attempt $attempt failed: ${e.message}")
+                } finally {
+                    runCatching { c.disconnect() } // release the socket on every path
                 }
             }
             throw lastErr ?: IllegalStateException("cloud request failed")

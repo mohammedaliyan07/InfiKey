@@ -154,9 +154,12 @@ class Prefs(context: Context) {
      * Central resolver: a registry id always maps to the REAL control behind
      * that feature — the typed accessor when one exists (so the dedicated
      * settings screens and the Features tab stay in sync), otherwise its
-     * feat_<id> flag. Behavior code calls [feature], never duplicate logic.
+     * feat_<id> flag. The default comes from the registry so features marked
+     * default=false are actually OFF on first run — callers passing default=true
+     * used to enable them behind the Features tab's back (offline_mode,
+     * selection_mode, trackpad… were all silently on).
      */
-    fun feature(id: String, default: Boolean = true): Boolean = when (id) {
+    fun feature(id: String, default: Boolean = Features.byId(id)?.default ?: true): Boolean = when (id) {
         "glide" -> glideEnabled
         "suggestions" -> suggestionsEnabled
         "autocorrect" -> autoCorrect
@@ -260,13 +263,17 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("biometric_lock", v).apply()
 
     // ---- emoji recents ----
-    fun emojiRecents(): List<String> =
-        sp.getString("emoji_recents", "")?.split(" ")?.filter { it.isNotBlank() } ?: emptyList()
+    // JSON array, not a space-joined string: kaomoji like
+    // "(╯°□°）╯︵ ┻━┻" contain spaces and used to split into broken halves
+    fun emojiRecents(): List<String> = runCatching {
+        val arr = JSONArray(sp.getString("emoji_recents", "[]") ?: "[]")
+        (0 until arr.length()).map { arr.getString(it) }
+    }.getOrDefault(emptyList())
 
     fun addEmojiRecent(e: String) {
         val cur = emojiRecents().filter { it != e }.toMutableList()
         cur.add(0, e)
-        sp.edit().putString("emoji_recents", cur.take(16).joinToString(" ")).apply()
+        sp.edit().putString("emoji_recents", JSONArray(cur.take(16)).toString()).apply()
     }
 
     // ---- AI transparency log (#63): what was sent, when, how big ----

@@ -98,9 +98,12 @@ class FontManager(context: Context) {
         conn.connectTimeout = 15000
         conn.readTimeout = 20000
         conn.instanceFollowRedirects = true
-        if (conn.responseCode != 200) error("HTTP ${conn.responseCode}")
-        conn.inputStream.use { ins -> dst.outputStream().use { ins.copyTo(it) } }
-        conn.disconnect()
+        try {
+            if (conn.responseCode != 200) error("HTTP ${conn.responseCode}")
+            conn.inputStream.use { ins -> dst.outputStream().use { ins.copyTo(it) } }
+        } finally {
+            conn.disconnect()
+        }
         Typeface.createFromFile(dst) // validate — throws if not a real font
         cache.remove(id)
         true
