@@ -136,22 +136,26 @@ class ModelManager(context: Context) {
         conn.connectTimeout = 20_000
         conn.readTimeout = 60_000
         conn.instanceFollowRedirects = true
-        val total = conn.contentLengthLong
-        conn.inputStream.use { ins ->
-            dst.outputStream().use { out ->
-                val buf = ByteArray(1024 * 1024)
-                var copied = 0L
-                while (true) {
-                    if (cancelled) throw DownloadCancelledException(url)
-                    val r = ins.read(buf)
-                    if (r <= 0) break
-                    out.write(buf, 0, r)
-                    copied += r
-                    if (total > 0) onProgress(copied, total)
+        try {
+            val total = conn.contentLengthLong
+            conn.inputStream.use { ins ->
+                dst.outputStream().use { out ->
+                    val buf = ByteArray(1024 * 1024)
+                    var copied = 0L
+                    while (true) {
+                        if (cancelled) throw DownloadCancelledException(url)
+                        val r = ins.read(buf)
+                        if (r <= 0) break
+                        out.write(buf, 0, r)
+                        copied += r
+                        if (total > 0) onProgress(copied, total)
+                    }
                 }
             }
+            if (dst.length() < 10L * 1024L * 1024L) throw IllegalStateException("download truncated")
+        } finally {
+            conn.disconnect() // errors must not leave the socket half-open
         }
-        if (dst.length() < 10L * 1024L * 1024L) throw IllegalStateException("download truncated")
     }
 
     /** Raised when the user stops a download; the partial .part file is cleaned up. */
@@ -177,10 +181,17 @@ class ModelManager(context: Context) {
         val dst = File(modelsDir, DefaultModel.FILE)
         val tmp = File(modelsDir, "${DefaultModel.FILE}.part")
         try {
-            runCatching { downloadTo(DefaultModel.HF_PRIMARY, tmp, onProgress) }
-                .onFailure { Log.w(TAG, "primary download failed, trying mirror", it) }
-                .recoverCatching { downloadTo(DefaultModel.HF_MIRROR, tmp, onProgress) }
-                .getOrThrow()
+            try {
+                downloadTo(DefaultModel.HF_PRIMARY, tmp, onProgress)
+            } catch (e: DownloadCancelledException) {
+                // user asked to stop — a mirror retry would just restart the
+                // download they cancelled (the flag makes it fail fast anyway,
+                // but the connection was still opened for nothing)
+                throw e
+            } catch (t: Throwable) {
+                Log.w(TAG, "primary download failed, trying mirror", t)
+                downloadTo(DefaultModel.HF_MIRROR, tmp, onProgress)
+            }
             // clean slate: replace any stale copy of the model
             runCatching { if (dst.exists()) dst.delete() }
             // #15: the import path validates GGUF magic; the download path must too,
