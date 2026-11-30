@@ -33,16 +33,20 @@ class AiRouter(private val context: Context) {
 
     /** Loads an on-device model (any GGUF). Unloads previous to keep memory sane. */
     suspend fun loadOnDevice(path: String, ctxSize: Int = 2048, gpuLayers: Int = 0): Boolean {
-        val old = fastEngine
+        // #7: unload the old model before loading the new one so two GGUFs
+        // are never resident together (peak RAM ~2x a single model).
+        fastEngine?.unload()
+        fastEngine = null
         val engine = OnDeviceEngine(path, ctxSize, gpuLayers = gpuLayers)
         val ok = engine.load()
         if (ok) {
             fastEngine = engine
             currentModelPath = path
             prefs.edit().putString("active_model_path", path).apply()
-            old?.unload()
         } else {
             engine.unload()
+            currentModelPath = ""
+            prefs.edit().putString("active_model_path", "").apply()
         }
         return ok
     }
@@ -66,10 +70,12 @@ class AiRouter(private val context: Context) {
     }
 
     fun activeCloud(): CloudEndpoint? {
-        // any-site cloud API (#55): endpoints vanish when the toggle is off
+        // any-site cloud API (#55): endpoints vanish when the toggle is off.
+        // Never fall back to the first endpoint — a user who hasn't chosen one
+        // must not have their text sent somewhere they didn't pick.
         if (!cfg.feature("cloud_any")) return null
         val id = prefs.getString("active_cloud_endpoint", "") ?: ""
-        return endpoints.active(id) ?: endpoints.list().firstOrNull()
+        return endpoints.active(id)
     }
 
     fun engineFor(tier: Tier): AiEngine? {

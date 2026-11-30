@@ -992,7 +992,9 @@ private fun exportBackup(ctx: Context) {
                     put(e.key, org.json.JSONArray(words))
                 }
             })
-        val dir = ctx.getExternalFilesDir(null) ?: ctx.filesDir
+        // #14: write the backup to app-private internal storage, not the
+        // shared external files dir (readable by other apps on API 26-28).
+        val dir = ctx.filesDir
         val f = java.io.File(dir, "infikey-backup.json")
         f.writeText(o.toString())
         toast(ctx, "Saved: ${f.absolutePath}")

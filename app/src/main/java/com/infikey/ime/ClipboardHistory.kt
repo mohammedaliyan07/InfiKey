@@ -75,7 +75,8 @@ class ClipboardHistory(context: Context) {
         entries.removeAll { !it.pinned && it.text == text }
         entries.add(0, Entry(text, System.currentTimeMillis()))
         trim()
-        persist()
+        // #1: never write passwords/OTPs/tokens to disk — keep them in RAM only.
+        if (!Entry(text, System.currentTimeMillis()).isSensitive()) persist()
     }
 
     private fun trim() {
@@ -86,7 +87,6 @@ class ClipboardHistory(context: Context) {
             if (e.pinned) keep.add(e)
             else if (unpinned < MAX_UNPINNED) { keep.add(e); unpinned++ }
         }
-        if (keep.size > pinnedCount + MAX_UNPINNED) keep.subList(pinnedCount + MAX_UNPINNED, keep.size).clear()
         entries.clear()
         entries.addAll(keep)
     }
@@ -104,11 +104,6 @@ class ClipboardHistory(context: Context) {
 
     fun delete(entry: Entry) {
         entries.removeAll { it.text == entry.text }
-        persist()
-    }
-
-    fun clearUnpinned() {
-        entries.removeAll { !it.pinned }
         persist()
     }
 

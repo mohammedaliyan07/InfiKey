@@ -87,7 +87,6 @@ object ChatTemplates {
     const val LFM2 = "lfm2"
     const val CHATML = "chatml"
     const val LLAMA3 = "llama3"
-    const val PLAIN = "plain"
 
     fun detect(templateMeta: String?, modelName: String): String {
         val t = templateMeta ?: ""
@@ -105,7 +104,6 @@ object ChatTemplates {
         return when (detect(templateMeta, modelName)) {
             LFM2 -> lfm2(messages)
             LLAMA3 -> llama3(messages)
-            PLAIN -> plain(messages)
             else -> chatml(messages)
         }
     }
@@ -136,11 +134,4 @@ object ChatTemplates {
         return sb.toString()
     }
 
-    private fun plain(m: List<ChatMessage>): String {
-        val sys = m.filter { it.role == "system" }.joinToString("\n") { it.content }
-        val convo = m.filter { it.role != "system" }.joinToString("\n") {
-            (if (it.role == "user") "User: " else "Assistant: ") + it.content
-        }
-        return (if (sys.isNotEmpty()) "$sys\n" else "") + convo + "\nAssistant:"
-    }
 }

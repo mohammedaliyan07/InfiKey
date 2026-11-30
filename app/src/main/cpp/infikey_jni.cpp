@@ -88,6 +88,10 @@ Java_com_infikey_ai_LlamaBridge_nativeGenerate(
     Job* job = asJob(handle);
     if (!job || !callback) return JNI_FALSE;
     g_cancel = false;
+    // #3: clear the KV cache at the start of every generation so the context
+    // window never fills up across repeated generations (AI "fails after a few
+    // generations" otherwise).
+    llama_kv_cache_clear(job->ctx);
 
     std::string promptStr = jstrToStd(env, prompt);
     std::string stopStr = jstrToStd(env, stop);
@@ -150,8 +154,11 @@ Java_com_infikey_ai_LlamaBridge_nativeGenerate(
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
+// shortcut: g_cancel cancels every in-flight generation at once. Ceiling: one
+// active generation at a time. Upgrade: a handle -> atomic<bool> map so
+// nativeCancel(handle) stops only that job.
 extern "C" JNIEXPORT void JNICALL
-Java_com_infikey_ai_LlamaBridge_nativeCancel(JNIEnv*, jobject) {
+Java_com_infikey_ai_LlamaBridge_nativeCancel(JNIEnv*, jobject, jlong) {
     g_cancel = true;
 }
 

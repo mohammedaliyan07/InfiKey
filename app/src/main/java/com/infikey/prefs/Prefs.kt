@@ -120,10 +120,6 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("ai_log", true)
         set(v) = sp.edit().putBoolean("ai_log", v).apply()
 
-    var readAloudBeforeSend: Boolean
-        get() = sp.getBoolean("read_aloud_send", false)
-        set(v) = sp.edit().putBoolean("read_aloud_send", v).apply()
-
     var styleDnaJson: String
         get() = sp.getString("style_dna", "{}") ?: "{}"
         set(v) = sp.edit().putString("style_dna", v).apply()
@@ -177,7 +173,6 @@ class Prefs(context: Context) {
         "auto_emoji" -> autoEmoji
         "idle_egg" -> idleEasterEgg
         "shape_gestures" -> shapeGestures
-        "read_aloud" -> readAloudBeforeSend
         "ai_log" -> aiLogEnabled
         else -> sp.getBoolean("feat_$id", default)
     }
@@ -200,7 +195,6 @@ class Prefs(context: Context) {
             "auto_emoji" -> autoEmoji = v
             "idle_egg" -> idleEasterEgg = v
             "shape_gestures" -> shapeGestures = v
-            "read_aloud" -> readAloudBeforeSend = v
             "ai_log" -> aiLogEnabled = v
             else -> sp.edit().putBoolean("feat_$id", v).apply()
         }

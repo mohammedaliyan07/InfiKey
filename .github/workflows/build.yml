@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   apk:
     name: Debug APK
@@ -19,6 +22,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+      - name: Lint
+        run: gradle lintDebug --stacktrace --no-daemon
       - name: Fetch llama.cpp
         run: bash app/src/main/cpp/fetch_llama_cpp.sh
       - name: Build debug APK

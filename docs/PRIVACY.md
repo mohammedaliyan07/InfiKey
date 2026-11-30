@@ -17,7 +17,7 @@ request is logged where you can see it.
 | --- | --- | --- |
 | Learned words | `SharedPreferences` (`infikey`), per-language set | Suggestions get better; you can *forget* any word |
 | Per-app language + tone memory | app-private prefs | Opens WhatsApp in the language you last used there |
-| Clipboard history | in-memory + prefs, last 20 items, searchable | Feature 73–78; never uploaded |
+| Clipboard history | in-memory + prefs, last 30 unpinned items (40 persisted); passwords/OTPs stay in RAM only, searchable | Feature 73–78; never uploaded |
 | Cloud endpoints (incl. API key) | app-private prefs JSON | So your endpoints survive restarts |
 | AI models | `Android/data/com.infikey/files/models/` | On-device inference |
 | Downloaded/imported fonts | app-private `fonts/` dir | Look & feel |

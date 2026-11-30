@@ -7,7 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
+import java.net.SocketTimeoutException
 
 /** One cloud API endpoint. Works with ANY site that speaks OpenAI-compatible chat. */
 data class CloudEndpoint(
@@ -68,6 +68,8 @@ class CloudEngine(private val endpoint: CloudEndpoint) : AiEngine {
 
     override suspend fun chat(messages: List<ChatMessage>, opts: GenOptions): String =
         withContext(Dispatchers.IO) {
+            // #4: never send an API key or field text over plain http to a public host.
+            requireCleartextSafe(endpoint.baseUrl)
             val body = JSONObject().apply {
                 put("model", endpoint.model)
                 put("messages", JSONArray().apply {
@@ -82,6 +84,7 @@ class CloudEngine(private val endpoint: CloudEndpoint) : AiEngine {
 
             var lastErr: Exception? = null
             repeat(2) { attempt ->
+                var sent = false
                 try {
                     val url = URL(endpoint.completionUrl())
                     val c = (url.openConnection() as HttpURLConnection).apply {
@@ -98,7 +101,7 @@ class CloudEngine(private val endpoint: CloudEndpoint) : AiEngine {
                         endpoint.headers.forEach { (k, v) -> setRequestProperty(k, v) }
                         conn = this
                     }
-                    c.outputStream.use { it.write(body.toString().toByteArray()) }
+                    c.outputStream.use { it.write(body.toString().toByteArray()); sent = true }
                     val code = c.responseCode
                     val resp = (if (code in 200..299) c.inputStream else c.errorStream)
                         ?.bufferedReader()?.readText() ?: ""
@@ -112,14 +115,43 @@ class CloudEngine(private val endpoint: CloudEndpoint) : AiEngine {
                     if (content.isEmpty() && attempt == 0) throw CloudException(code, "empty response")
                     return@withContext content
                 } catch (e: CloudException) {
+                    // HTTP errors / empty body are not retried: the request was already sent.
                     throw e
                 } catch (e: Exception) {
+                    // #9: only retry connection-level failures; a read timeout after the body was
+                    // sent must not resend the generation (avoids duplicates / double billing).
+                    if (sent || e is SocketTimeoutException) {
+                        throw e
+                    }
                     lastErr = e
                     Log.w(TAG, "cloud attempt $attempt failed: ${e.message}")
                 }
             }
             throw lastErr ?: IllegalStateException("cloud request failed")
         }
+
+    // #4: allow cleartext only for localhost and private ranges (Ollama / LM Studio on LAN).
+    // Anything else must use https, otherwise the bearer key and field text travel in the clear.
+    private fun requireCleartextSafe(baseUrl: String) {
+        val u = try { URL(baseUrl.trim()) } catch (e: Exception) { return }
+        if (u.protocol.equals("https", ignoreCase = true)) return
+        if (!u.protocol.equals("http", ignoreCase = true)) return
+        val host = u.host ?: return
+        val ok = host.equals("localhost", ignoreCase = true) ||
+            host.equals("127.0.0.1") || host.equals("::1") ||
+            host.startsWith("10.") || host.startsWith("192.168.") ||
+            host.startsWith("172.16.") || host.startsWith("172.17.") ||
+            host.startsWith("172.18.") || host.startsWith("172.19.") ||
+            host.startsWith("172.20.") || host.startsWith("172.21.") ||
+            host.startsWith("172.22.") || host.startsWith("172.23.") ||
+            host.startsWith("172.24.") || host.startsWith("172.25.") ||
+            host.startsWith("172.26.") || host.startsWith("172.27.") ||
+            host.startsWith("172.28.") || host.startsWith("172.29.") ||
+            host.startsWith("172.30.") || host.startsWith("172.31.")
+        if (!ok) {
+            throw IllegalArgumentException("cleartext http not allowed for $host; use https")
+        }
+    }
 
     companion object {
         const val TAG = "CloudEngine"
@@ -154,6 +186,3 @@ class EndpointStore(private val prefsRaw: () -> String, private val save: (Strin
         save(arr.toString())
     }
 }
-
-/** Helper for building query strings if a site needs them (kept for custom links). */
-fun urlEncode(s: String) = URLEncoder.encode(s, "UTF-8")

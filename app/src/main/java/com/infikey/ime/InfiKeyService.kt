@@ -623,6 +623,7 @@ class InfiKeyService : InputMethodService(),
     }
 
     override fun onDestroy() {
+        scope.cancel() // #16: drop the service's coroutine scope so no job outlives the IME
         speech?.destroy()
         aiPanel?.destroy() // stop streaming coroutines + TTS when the IME dies
         getSystemService(android.content.ClipboardManager::class.java)

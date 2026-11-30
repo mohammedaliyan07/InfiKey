@@ -93,7 +93,7 @@ class FontManager(context: Context) {
      */
     fun download(id: String, label: String): Result<Boolean> = runCatching {
         val url = "https://cdn.jsdelivr.net/fontsource/fonts/$id@latest/latin-400-normal.ttf"
-        val dst = File(dir, "$label.ttf")
+        val dst = File(dir, "$id.ttf")
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 15000
         conn.readTimeout = 20000

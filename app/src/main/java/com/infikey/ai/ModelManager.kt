@@ -183,6 +183,10 @@ class ModelManager(context: Context) {
                 .getOrThrow()
             // clean slate: replace any stale copy of the model
             runCatching { if (dst.exists()) dst.delete() }
+            // #15: the import path validates GGUF magic; the download path must too,
+            // otherwise a corrupt mirror file is renamed into place and fails later.
+            val err = validate(tmp)
+            if (err != null) throw IllegalStateException("downloaded model failed validation: $err")
             if (!tmp.renameTo(dst)) throw IllegalStateException("could not finalize download")
             LocalModel(dst, dst.name, dst.length(), true)
         } catch (t: Throwable) {

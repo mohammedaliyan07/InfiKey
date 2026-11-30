@@ -34,25 +34,29 @@ object Crypt {
         return gen.generateKey()
     }
 
-    fun encrypt(plain: String): String = runCatching {
+    // #5: encryption failure must never silently store plaintext; decryption
+    // failure must never send garbage ciphertext as a bearer token.
+    fun encrypt(plain: String): String {
         if (plain.startsWith("enc:")) return plain
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, key())
         val data = c.doFinal(plain.toByteArray(Charsets.UTF_8))
         val iv = Base64.encodeToString(c.iv, Base64.NO_WRAP)
         val body = Base64.encodeToString(data, Base64.NO_WRAP)
-        "enc:$iv:$body"
-    }.getOrDefault(plain)
+        return "enc:$iv:$body"
+    }
 
-    fun decrypt(stored: String): String = runCatching {
-        if (!stored.startsWith("enc:")) return stored
+    fun decrypt(stored: String): String {
+        if (!stored.startsWith("enc:")) return stored // old plain values keep working until re-saved
         val parts = stored.split(":", limit = 3)
-        if (parts.size != 3) return stored
-        val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(
-            Cipher.DECRYPT_MODE, key(),
-            GCMParameterSpec(128, Base64.decode(parts[1], Base64.NO_WRAP))
-        )
-        String(c.doFinal(Base64.decode(parts[2], Base64.NO_WRAP)))
-    }.getOrDefault(stored)
+        if (parts.size != 3) return ""
+        return runCatching {
+            val c = Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(
+                Cipher.DECRYPT_MODE, key(),
+                GCMParameterSpec(128, Base64.decode(parts[1], Base64.NO_WRAP))
+            )
+            String(c.doFinal(Base64.decode(parts[2], Base64.NO_WRAP)))
+        }.getOrDefault("")
+    }
 }

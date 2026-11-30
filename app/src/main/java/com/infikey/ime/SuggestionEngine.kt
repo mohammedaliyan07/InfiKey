@@ -38,8 +38,14 @@ class SuggestionEngine(private val context: Context) {
     private var lang: String = "en"
 
     private val words = LinkedHashMap<String, Int>(1024)
-    private val bigrams = HashMap<String, MutableList<Pair<String, Int>>>() // "a b" → [(next, count)]
-    private val userWords = HashMap<String, Int>()
+    private val bigrams = LinkedHashMap<String, MutableList<Pair<String, Int>>>() // "a b" → [(next, count)]
+    private val userWords = LinkedHashMap<String, Int>()
+
+    // #10: cap unbounded learned structures so a long-lived IME process
+    // doesn't grow memory forever. Ceiling: simple LRU eviction by insertion
+    // order; upgrade: persist + evict by frequency.
+    private const val MAX_USER_WORDS = 5_000
+    private const val MAX_BIGRAM_KEYS = 2_000
 
     fun currentLang() = lang
 
@@ -76,11 +82,16 @@ class SuggestionEngine(private val context: Context) {
     fun learn(word: String) {
         val w = word.trim().lowercase()
         if (w.isEmpty() || w.contains(' ')) return
+        val isNew = !userWords.containsKey(w)
         userWords[w] = (userWords[w] ?: MAX_DICT) + 1
-        val sp = context.getSharedPreferences("infikey", Context.MODE_PRIVATE)
-        val set = sp.getStringSet("learned_$lang", emptySet())?.toMutableSet() ?: mutableSetOf()
-        set.add(w)
-        sp.edit().putStringSet("learned_$lang", set).apply()
+        if (userWords.size > MAX_USER_WORDS) userWords.remove(userWords.firstKey())
+        // only persist on first sight: the prefs set tracks membership, not count
+        if (isNew) {
+            val sp = context.getSharedPreferences("infikey", Context.MODE_PRIVATE)
+            val set = sp.getStringSet("learned_$lang", emptySet())?.toMutableSet() ?: mutableSetOf()
+            set.add(w)
+            sp.edit().putStringSet("learned_$lang", set).apply()
+        }
     }
 
     fun forget(word: String) {
@@ -192,6 +203,7 @@ class SuggestionEngine(private val context: Context) {
             else list.add(nxt to 1)
             if (list.size > 20) list.removeAt(0)
         }
+        if (bigrams.size > MAX_BIGRAM_KEYS) bigrams.remove(bigrams.firstKey())
     }
 
     /** Adds dictionary letters for glide scoring. */
