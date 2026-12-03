@@ -114,6 +114,12 @@ class KeyboardView(context: Context) : View(context) {
     // shape gestures (#74) — sampled touch path, classified on lift
     private val shapePoints = mutableListOf<Pair<Float, Float>>()
 
+    /** Set once a swipe has acted or the finger left the key it started on —
+     *  lifting the finger must then NOT also type that key (the reported
+     *  "swipes type keys": sliding off space/backspace typed whatever the
+     *  finger crossed on the way). */
+    private var gestureConsumed = false
+
     // spacebar slide (#12) — continuous slide moves the caret
     private var slideLastX = Float.NaN
     private var slideAccum = 0f
@@ -131,7 +137,10 @@ class KeyboardView(context: Context) : View(context) {
             val dx = e2.x - e1.x
             return when {
                 // swipe down anywhere → hide keyboard
-                dy > 120 && abs(dy) > abs(dx) * 1.6f -> { callbacks?.onHideRequest(); true }
+                dy > 120 && abs(dy) > abs(dx) * 1.6f -> {
+                    gestureConsumed = true
+                    callbacks?.onHideRequest(); true
+                }
                 // horizontal swipes on space / delete handled via active key at fling start
                 else -> horizontalGesture(e1, dx)
             }
@@ -147,8 +156,10 @@ class KeyboardView(context: Context) : View(context) {
                     prefs.feature("cursor_drag") -> { gestureCursor(1); true }
                 k?.action == com.infikey.layout.KeyAction.BACKSPACE && dx < -60 -> {
                     // delete-word (#18) unless continuous swipe-to-delete (#23) owns the gesture
-                    if (!prefs.feature("swipe_delete") && prefs.feature("delete_word"))
+                    if (!prefs.feature("swipe_delete") && prefs.feature("delete_word")) {
+                        gestureConsumed = true
                         callbacks?.onKey("delete_word", com.infikey.layout.KeyAction.NONE)
+                    }
                     true
                 }
                 else -> false
@@ -156,6 +167,9 @@ class KeyboardView(context: Context) : View(context) {
         }
 
         private fun gestureCursor(dir: Int) {
+            // the continuous slide may already have moved the caret this gesture
+            if (gestureConsumed) return
+            gestureConsumed = true
             callbacks?.onKey(if (dir < 0) "cursor_left" else "cursor_right", com.infikey.layout.KeyAction.NONE)
         }
     })
@@ -460,6 +474,7 @@ class KeyboardView(context: Context) : View(context) {
             // fresh touches
             popup?.dismiss()
             stopRepeat()
+            gestureConsumed = false
             downX = event.x
             downY = event.y
             // ARM a glide instead of starting it: GlideTracker.finish() needs
@@ -511,6 +526,14 @@ class KeyboardView(context: Context) : View(context) {
                     return handleGlide(event)
                 }
                 val now = keyRects.firstOrNull { it.first.contains(event.x, event.y) }?.second
+                // past the tap slop this is a swipe, not a tap: the key that
+                // gets fired on lift must be suppressed (cursor-drag slides,
+                // swipe-to-delete and shape gestures still do their own work)
+                if (!glideMode && kotlin.math.hypot(
+                        (event.x - downX).toDouble(),
+                        (event.y - downY).toDouble()
+                    ) > resources.displayMetrics.density * 18f
+                ) gestureConsumed = true
                 if (now != activeKey) {
                     removeCallbacks(longPressRunnable)
                     stopRepeat()
@@ -576,7 +599,7 @@ class KeyboardView(context: Context) : View(context) {
                 shapePoints.clear()
                 if (shape != null) {
                     callbacks?.onShape(shape)
-                } else if (!longPressFired && k != null) {
+                } else if (!longPressFired && !gestureConsumed && k != null) {
                     fireKey(k)
                 }
             }
