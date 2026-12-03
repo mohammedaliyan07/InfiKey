@@ -135,7 +135,9 @@ object Transliteration {
             var matched = false
             for (len in 3 downTo 1) {
                 if (i + len > input.length) continue
-                val piece = input.substring(i, i + len)
+                // match case-insensitively: shift/caps-lock typed "NAMASTE"
+                // used to tokenize as nothing and pass through untranslated
+                val piece = input.substring(i, i + len).lowercase()
                 val ci = CONS_KEYS.indexOf(piece)
                 if (ci >= 0) { tokens.add(Token.Cons(ci)); i += len; matched = true; break }
                 val vi = VOWEL_KEYS.indexOf(piece)

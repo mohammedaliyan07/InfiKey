@@ -17,6 +17,7 @@ object FieldGenius {
         val privacy: Privacy = Privacy.NORMAL
     ) {
         PASSWORD("Password", "", Privacy.BLOCKED),
+        PIN("PIN", "", Privacy.BLOCKED),
         EMAIL("Email", "an email address", Privacy.SUGGEST),
         PHONE("Phone", "a phone number", Privacy.BLOCKED),
         NUMBER("Number", "a numeric field", Privacy.NORMAL),
@@ -45,6 +46,8 @@ object FieldGenius {
         return when {
             cls == EditorInfo.TYPE_CLASS_TEXT && variation == EditorInfo.TYPE_TEXT_VARIATION_PASSWORD -> Kind.PASSWORD
             cls == EditorInfo.TYPE_CLASS_TEXT && variation == EditorInfo.TYPE_TEXT_VARIATION_WEB_PASSWORD -> Kind.PASSWORD
+            cls == EditorInfo.TYPE_CLASS_TEXT && variation == EditorInfo.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD -> Kind.PASSWORD
+            cls == EditorInfo.TYPE_CLASS_NUMBER && variation == EditorInfo.TYPE_NUMBER_VARIATION_PASSWORD -> Kind.PIN
             cls == EditorInfo.TYPE_CLASS_TEXT && variation == EditorInfo.TYPE_TEXT_VARIATION_EMAIL_ADDRESS -> Kind.EMAIL
             cls == EditorInfo.TYPE_CLASS_TEXT && variation == EditorInfo.TYPE_TEXT_VARIATION_URI -> Kind.URL
             cls == EditorInfo.TYPE_CLASS_TEXT && variation == EditorInfo.TYPE_TEXT_VARIATION_PERSON_NAME -> Kind.NAME
