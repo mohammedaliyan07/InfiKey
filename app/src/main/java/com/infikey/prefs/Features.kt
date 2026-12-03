@@ -1,6 +1,6 @@
 package com.infikey.prefs
 
-/** The full InfiKey feature registry — 87 features across 6 categories. */
+/** The full InfiKey feature registry — 82 features across 6 categories. */
 object Features {
 
     enum class Category(val label: String) {
@@ -31,10 +31,8 @@ object Features {
         FeatureDef("haptics_f", "Haptic feedback", "Vibrate on key press", Category.TYPING),
         FeatureDef("key_sound", "Key sounds", "Play a sound on key press", Category.TYPING, default = false),
         FeatureDef("one_handed", "One-handed mode", "Shift keyboard left or right", Category.TYPING, default = false),
-        FeatureDef("key_height", "Adjustable key height", "Resize keys for any thumb", Category.TYPING),
         FeatureDef("undo_stack", "Undo / redo", "Shake-free undo of recent edits", Category.TYPING),
         FeatureDef("cursor_drag", "Cursor drag on spacebar", "Move the caret by sliding on space", Category.TYPING),
-        FeatureDef("trackpad", "Spacebar trackpad mode", "Turn spacebar into a full cursor pad", Category.TYPING, default = false),
         FeatureDef("selection_mode", "Selection mode", "Select text with arrow keys", Category.TYPING, default = false),
         FeatureDef("numpad", "Dedicated number pad", "Full keypad for number fields", Category.TYPING),
         FeatureDef("dev_layout", "Dev layout", "Programming symbols under your thumbs", Category.TYPING, default = false),
@@ -47,7 +45,6 @@ object Features {
         // default ON: the backspace slide was shipped behind default=false, so
         // the gesture every keyboard user expects simply did nothing
         FeatureDef("swipe_delete", "Swipe-to-delete", "Slide left on backspace to wipe fast", Category.TYPING),
-        FeatureDef("swipe_space_lang", "Swipe spacebar → switch language", "Slide left/right to change script", Category.TYPING),
 
         // ---- Languages & scripts (25–40) ----
         FeatureDef("latin", "Latin (English + more)", "QWERTY with accents", Category.LANGUAGES),
@@ -63,7 +60,6 @@ object Features {
         FeatureDef("urdu", "Urdu (RTL)", "Right-to-left Perso-Arabic", Category.LANGUAGES),
         FeatureDef("ol_chiki", "Ol Chiki", "Santali script", Category.LANGUAGES),
         FeatureDef("translit", "Live transliteration", "Type 'namaste' → नमस्ते in 8 languages", Category.LANGUAGES, default = false),
-        FeatureDef("per_app_lang", "Per-app language memory", "Remembers which language you use in each app", Category.LANGUAGES),
         FeatureDef("indic_digits", "Indic number formatting", "1,00,000-style grouping (en-IN)", Category.LANGUAGES),
         FeatureDef("indic_fonts", "Indic font pack", "Noto fonts for every supported script", Category.LANGUAGES),
 
@@ -101,7 +97,6 @@ object Features {
         FeatureDef("google_fonts", "Google Fonts catalog", "Download OFL fonts in-app", Category.LOOK),
         FeatureDef("font_import", "Import any .ttf/.otf", "Fonts from any website, stored locally", Category.LOOK),
         FeatureDef("unicode_styles", "Unicode text styles", "𝐁𝐨𝐥𝐝, 𝓢𝓬𝓻𝓲𝓹𝓽, ᴍᴏɴᴏ… works in any app", Category.LOOK),
-        FeatureDef("elder_mode", "Elder mode", "Bigger keys, larger text, high contrast", Category.LOOK, default = false),
         FeatureDef("neumorphic", "Neumorphic key rendering", "Skeuomorphic depth + press glow", Category.LOOK),
         FeatureDef("idle_egg", "Idle glow easter egg", "Keys breathe light when you pause", Category.LOOK, default = true),
 
