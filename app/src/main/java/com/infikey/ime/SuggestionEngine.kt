@@ -128,6 +128,13 @@ class SuggestionEngine(private val context: Context) {
         sp.edit().putStringSet("learned_$lang", set).apply()
     }
 
+    /** Drops everything learned that is still held in memory (the "wipe" tap
+     *  clears prefs, but this session's in-RAM words otherwise survived). */
+    fun clearLearned() {
+        userWords.clear()
+        bigrams.clear()
+    }
+
     fun knows(word: String): Boolean {
         val w = word.trim().lowercase()
         return userWords.containsKey(w) || words.containsKey(w)

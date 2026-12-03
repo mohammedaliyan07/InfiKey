@@ -3,6 +3,9 @@ package com.infikey.ai
 import android.content.Context
 import android.util.Log
 import com.infikey.prefs.Prefs
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.File
 
 /**
  * Multi-model router.
@@ -35,11 +38,29 @@ class AiRouter(private val context: Context) {
     var currentModelPath: String = prefs.getString("active_model_path", "") ?: ""
         private set
 
+    /** One load at a time: two parallel llama.cpp loads exhaust the heap. */
+    private val loadLock = Mutex()
+
     /** Loads an on-device model (any GGUF). Unloads previous FIRST: holding
      *  two models + contexts at once OOM-kills phones at the moment of 'load'.
      *  If the new load fails, the previous model is brought back so the user
      *  isn't left with nothing loaded. */
-    suspend fun loadOnDevice(path: String, ctxSize: Int = 2048, gpuLayers: Int = 0): Boolean {
+    suspend fun loadOnDevice(path: String, ctxSize: Int = 2048, gpuLayers: Int = 0): Boolean =
+        loadLock.withLock { load(path, ctxSize, gpuLayers) }
+
+    /** Reloads the last used model when the process was restarted since it
+     *  was loaded — the IME is killed constantly, and "No AI loaded" right
+     *  after reopening a panel is simply the saved model never coming back. */
+    suspend fun ensureLoaded() = loadLock.withLock {
+        val mode = prefs.getString("ai_mode", "auto")
+        val path = currentModelPath
+        if (fastEngine == null && mode != "cloud" && path.isNotEmpty() && File(path).isFile) {
+            runCatching { load(path, 2048, 0) }.onFailure { Log.w(TAG, "model reload failed", it) }
+        }
+        Unit
+    }
+
+    private suspend fun load(path: String, ctxSize: Int, gpuLayers: Int): Boolean {
         // #7: unload the old model before loading the new one so two GGUFs
         // are never resident together (peak RAM ~2x a single model).
         val oldPath = currentModelPath
