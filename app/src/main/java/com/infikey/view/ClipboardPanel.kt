@@ -8,7 +8,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.infikey.Global
-import com.infikey.theme.ThemeEngine
 
 /** Clipboard history panel: entries, tap = paste, long-press = pin, ✕ = delete. */
 class ClipboardPanel(context: Context) : ScrollView(context) {
@@ -24,10 +23,17 @@ class ClipboardPanel(context: Context) : ScrollView(context) {
     }
     var callbacks: Callbacks? = null
 
-    private val theme get() = ThemeEngine(context).current()
+    private val theme get() = Global.themes.current()
     private val prefs = Global.prefs
     private val d = resources.displayMetrics.density
     private val list = LinearLayout(context)
+
+    /** Inline editor (#77): the keyboard's own keys type here — the old
+     *  AlertDialog box could never receive InfiKey keystrokes, they leaked
+     *  into the app's field instead. */
+    var editor: android.widget.EditText? = null
+        private set
+    private val editorRow = LinearLayout(context)
 
     init {
         // panels start hidden — the keyboard must open as JUST the keyboard;
@@ -42,6 +48,8 @@ class ClipboardPanel(context: Context) : ScrollView(context) {
         list.removeAllViews()
         list.setPadding((8 * d).toInt(), (8 * d).toInt(), (8 * d).toInt(), (8 * d).toInt())
         list.orientation = LinearLayout.VERTICAL
+        closeEditor() // a rebuild resets the editor row; it is re-added empty
+        list.addView(editorRow)
 
         val header = TextView(context).apply {
             text = "Clipboard history"
@@ -119,26 +127,15 @@ class ClipboardPanel(context: Context) : ScrollView(context) {
                 setOnLongClickListener { Global.clipboard.pin(e); rebuild(); true }
         }
         row.addView(body)
-        // edit before paste (#77): tweak the snippet inline
+        // edit before paste (#77): tweak the snippet inline — the keyboard's
+        // own keys fill the box (InfiKeyService routes typing into [editor])
         if (prefs.feature("clipboard_edit")) {
             val edit = TextView(context).apply {
                 text = "✎"
                 textSize = 14f
                 setTextColor(theme.hint)
                 setPadding((10 * d).toInt(), 0, (4 * d).toInt(), 0)
-                setOnClickListener {
-                    val box = android.widget.EditText(context).apply { setText(e.text) }
-                    android.app.AlertDialog.Builder(context)
-                        .setTitle("Edit before paste")
-                        .setView(box)
-                        .setPositiveButton("Paste") { _, _ ->
-                            val t = box.text.toString()
-                            setClip(t)
-                            callbacks?.onPaste(t)
-                        }
-                        .setNegativeButton("Cancel", null)
-                        .show()
-                }
+                setOnClickListener { showEditor(e.text) }
             }
             row.addView(edit)
         }
@@ -158,5 +155,53 @@ class ClipboardPanel(context: Context) : ScrollView(context) {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("InfiKey", text))
         }
+    }
+
+    /** Opens the inline editor above the history list. */
+    fun showEditor(initial: String) {
+        editorRow.removeAllViews()
+        editorRow.orientation = LinearLayout.VERTICAL
+        val box = android.widget.EditText(context).apply {
+            setText(initial)
+            textSize = 14f
+            maxLines = 4
+            setTextColor(theme.text)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 12 * d
+                setColor(theme.key)
+            }
+            setPadding((10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt())
+            showSoftInputOnFocus = false // the IME's own keys type here
+        }
+        editorRow.addView(box, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        editor = box
+        box.requestFocus()
+        val actions = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        fun action(label: String, accent: Boolean = false, onTap: (String) -> Unit) = TextView(context).apply {
+            text = label
+            textSize = 13f
+            setTextColor(if (accent) 0xFFFFFFFF.toInt() else theme.text)
+            setPadding((14 * d).toInt(), (8 * d).toInt(), (14 * d).toInt(), (8 * d).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).also { it.setMargins(0, (8 * d).toInt(), (8 * d).toInt(), 0) }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 12 * d
+                setColor(if (accent) theme.accent else theme.keySpecial)
+            }
+            setOnClickListener { onTap(box.text.toString()) }
+        }
+        actions.addView(action("✓ Paste", accent = true) { t ->
+            setClip(t); callbacks?.onPaste(t); closeEditor()
+        })
+        actions.addView(action("✕") { closeEditor() })
+        editorRow.addView(actions)
+    }
+
+    /** Closes the inline editor — the keyboard routes back to the app field. */
+    fun closeEditor() {
+        editorRow.removeAllViews()
+        editor = null
     }
 }
