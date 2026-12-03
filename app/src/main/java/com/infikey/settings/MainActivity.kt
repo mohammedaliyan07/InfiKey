@@ -219,7 +219,7 @@ private fun HomeScreen() {
                 "\uD83E\uDDE0 On-device AI — LFM2.5-1.2B or ANY .gguf you import, runs offline via llama.cpp",
                 "\u2601 Any cloud API — any OpenAI-compatible URL, any model, custom headers",
                 "\u270D\uFE0F 12 scripts — Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Gujarati, Punjabi, Odia, Urdu, Santali + Latin",
-                "\u2728 87 features — glide, popups, clipboard history, macros, per-app memory, theme codes…"
+                "\u2728 82 features — glide, popups, clipboard history, macros, per-app AI tone, theme codes…"
             ).forEach { line ->
                 RowCard(line)
             }
@@ -603,7 +603,6 @@ private fun LookScreen() {
     val themes = remember { mutableStateOf(ThemeEngine.byId(prefs.themeId).id) }
     val fontId = remember { mutableStateOf(prefs.fontId) }
     val fonts = remember { mutableStateOf(Global.fonts.all()) }
-    val keyHeight = remember { mutableStateOf(prefs.keyHeightDp) }
     val bgPath = remember { mutableStateOf(prefs.bgImagePath) }
 
     val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -745,15 +744,6 @@ private fun LookScreen() {
         }
         item {
             SectionTitle("Keyboard size")
-            RowCard("Key height", "${keyHeight.value} dp", trailing = {
-                Slider(
-                    value = keyHeight.value.toFloat(), onValueChange = {
-                        keyHeight.value = it.toInt(); prefs.keyHeightDp = it.toInt()
-                    },
-                    valueRange = 40f..70f, colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent),
-                    modifier = Modifier.width(160.dp)
-                )
-            })
             var oneHanded by remember { mutableStateOf(prefs.oneHanded) }
             RowCard("One-handed mode", "current: $oneHanded", onTap = {
                 oneHanded = when (oneHanded) { "off" -> "right"; "right" -> "left"; else -> "off" }
@@ -894,9 +884,6 @@ private fun AdvancedScreen() {
         }
         item {
             SectionTitle("Privacy")
-            SwitchPref("Per-app language memory", "Remembers each app's keyboard language", prefs.perAppAuto) {
-                prefs.perAppAuto = it
-            }
             SwitchPref("Clipboard history", "Kept locally, sensitive rows hidden", prefs.clipboardHistoryEnabled) {
                 prefs.clipboardHistoryEnabled = it
             }
