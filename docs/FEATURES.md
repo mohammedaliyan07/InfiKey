@@ -160,7 +160,7 @@ The keyboard *learns* your words on top of these (kept on-device, see [PRIVACY.m
 | 66 | Import any .ttf/.otf | Fonts from any website, stored locally | on |
 | 67 | Unicode text styles | 𝐁𝐨𝐥𝐝, 𝓢𝓬𝓻𝓲𝓹𝓽, ᴍᴏɴᴏ… works in any app | on |
 | 68 | Neumorphic key rendering | Skeuomorphic depth + press glow | on |
-| 69 | Idle glow easter egg | Keys breathe light when you pause | on |
+| 69 | Idle aurora | A soft light band sweeps the keys while you pause | on |
 
 ## Clipboard & History (6)
 
