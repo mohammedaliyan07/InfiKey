@@ -178,12 +178,17 @@ class InfiKeyService : InputMethodService(),
             val protectedField = fieldInfo?.kind?.privacy == FieldGenius.Privacy.BLOCKED ||
                 (pkg.isNotEmpty() && pkg in prefs.safeApps)
             inputLogic.incognito = protectedField
+            // password/PIN fields type exactly what was tapped: no composing
+            // region, no autocorrect, no suggestions, no glide
+            inputLogic.literal = fieldInfo?.kind == FieldGenius.Kind.PASSWORD ||
+                fieldInfo?.kind == FieldGenius.Kind.PIN
 
             Global.suggestions.loadForLayout(prefs.activeLayoutId)
 
             // dedicated number pad (#15): swap in the keypad for numeric fields
             val numeric = fieldInfo?.kind == FieldGenius.Kind.NUMBER ||
-                fieldInfo?.kind == FieldGenius.Kind.PHONE
+                fieldInfo?.kind == FieldGenius.Kind.PHONE ||
+                fieldInfo?.kind == FieldGenius.Kind.PIN
             if (numeric && prefs.feature("numpad") && !showingNumpad) {
                 applyLayout(com.infikey.layout.Layouts.NUMPAD, persist = false)
             } else if ((!numeric || !prefs.feature("numpad")) && showingNumpad) {
@@ -225,7 +230,7 @@ class InfiKeyService : InputMethodService(),
     }
 
     override fun onGlideEnd(cancelled: Boolean) {
-        if (cancelled) return
+        if (cancelled || inputLogic.literal) return
         val letters = glide.finish() ?: return
         val scored = Global.suggestions.scoreGlide(letters, 3)
         val best = scored.firstOrNull()
@@ -244,6 +249,9 @@ class InfiKeyService : InputMethodService(),
     // ---- key routing ----
 
     override fun onKey(output: String, action: KeyAction) {
+        // an open panel's own text box (AI compose, clipboard edit) eats the
+        // typing keys first — they must not leak into the app's field
+        if (typeIntoPanel(output, action)) return
         when (action) {
             KeyAction.CHAR -> handleChar(output)
             KeyAction.SHIFT -> handleShift()
@@ -252,14 +260,22 @@ class InfiKeyService : InputMethodService(),
                 updateSuggestions()
             }
             KeyAction.ENTER -> {
-                // auto-emoji (#79): a fitting emoji lands at the end of the sentence
-                if (prefs.feature("auto_emoji") && !inputLogic.incognito) {
-                    val before = currentInputConnection?.getTextBeforeCursor(80, 0)?.toString().orEmpty()
-                    SmartText.autoEmoji(before)?.let { inputLogic.commitString(it) }
+                val editorAction = editorAction()
+                if (editorAction != null) {
+                    // Search / Send / Go / Next fields: enter ACTS instead of
+                    // adding a newline (messaging apps never sent)
+                    inputLogic.commitCurrentWord("")
+                    currentInputConnection?.performEditorAction(editorAction)
+                } else {
+                    // auto-emoji (#79): a fitting emoji lands at the end of the sentence
+                    if (prefs.feature("auto_emoji") && !inputLogic.incognito) {
+                        val before = currentInputConnection?.getTextBeforeCursor(80, 0)?.toString().orEmpty()
+                        SmartText.autoEmoji(before)?.let { inputLogic.commitString(it) }
+                    }
+                    val marker = inputLogic.listContinuation()
+                    inputLogic.commitCurrentWord("\n")
+                    if (marker != null) inputLogic.commitString(marker)
                 }
-                val marker = inputLogic.listContinuation()
-                inputLogic.commitCurrentWord("\n")
-                if (marker != null) inputLogic.commitString(marker)
                 updateSuggestions()
             }
             KeyAction.SPACE -> handleSpace()
@@ -335,6 +351,60 @@ class InfiKeyService : InputMethodService(),
     private fun Char.joinsWord(): Boolean =
         isLetterOrDigit() || this == '\'' || this in "+-*/%="
 
+    /** The action the field asks Enter to perform, or null for a plain new line. */
+    private fun editorAction(): Int? {
+        val options = currentInputEditorInfo?.imeOptions ?: return null
+        if (options and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return null
+        val action = options and EditorInfo.IME_MASK_ACTION
+        return action.takeIf {
+            it != EditorInfo.IME_ACTION_NONE && it != EditorInfo.IME_ACTION_UNSPECIFIED
+        }
+    }
+
+    // ---- typing into the keyboard's own text boxes (AI compose, clipboard edit) ----
+
+    /** The editable text box of an open panel, if any — keys route there. */
+    private fun panelInput(): android.widget.EditText? =
+        aiPanel?.takeIf { it.isOpen() }?.composeInput
+            ?: clipboardPanel?.takeIf { it.visibility == View.VISIBLE }?.editor
+
+    private fun insertInto(box: android.widget.EditText, text: String) {
+        val start = minOf(box.selectionStart, box.selectionEnd).coerceAtLeast(0)
+        val end = maxOf(box.selectionStart, box.selectionEnd).coerceAtLeast(0)
+        box.text.replace(start, end, text)
+    }
+
+    /** Routes typing keys into a panel text box. Returns false for other keys. */
+    private fun typeIntoPanel(output: String, action: KeyAction): Boolean {
+        val box = panelInput() ?: return false
+        when {
+            action == KeyAction.CHAR && output != "globe" -> {
+                insertInto(box, output)
+                if (shiftOn && !capsLocked) {
+                    shiftOn = false
+                    keyboardView?.setCapsState(shiftOn, capsLocked)
+                }
+            }
+            action == KeyAction.SPACE -> insertInto(box, " ")
+            action == KeyAction.ENTER -> insertInto(box, "\n")
+            action == KeyAction.BACKSPACE || output == "delete_word" || output == "clear" -> {
+                val start = box.selectionStart
+                val end = box.selectionEnd
+                if (start != end) insertInto(box, "")
+                else if (start > 0) {
+                    val before = box.text.substring(0, start)
+                    val n = if (action == KeyAction.BACKSPACE) SmartText.clusterLen(before)
+                        else before.length - (before.trimEnd().lastIndexOf(' ') + 1)
+                    box.text.delete((start - n).coerceAtLeast(0), start)
+                }
+            }
+            output == "cursor_left" -> box.setSelection((box.selectionStart - 1).coerceAtLeast(0))
+            output == "cursor_right" -> box.setSelection((box.selectionStart + 1).coerceAtMost(box.length()))
+            else -> return false
+        }
+        return true
+    }
+
     private fun handleShift() {
         val now = System.currentTimeMillis()
         if (now - lastShiftTap < 350 && prefs.feature("caps_lock")) {
@@ -366,7 +436,7 @@ class InfiKeyService : InputMethodService(),
         // double-tap space → period; the first tap's space is swapped for
         // ". " so "hello " + space reads "hello. " (not "hello . ")
         val now = System.currentTimeMillis()
-        if (prefs.feature("double_space") && now - lastSpaceTap < 320 &&
+        if (prefs.feature("double_space") && !inputLogic.literal && now - lastSpaceTap < 320 &&
             inputLogic.composingText().isEmpty()
         ) {
             inputLogic.commitPeriod()
@@ -440,6 +510,7 @@ class InfiKeyService : InputMethodService(),
     private fun closePanels() {
         emojiPanel?.visibility = View.GONE
         clipboardPanel?.visibility = View.GONE
+        clipboardPanel?.closeEditor() // keys route back to the app field
         if (aiPanel?.isOpen() == true) aiPanel?.close() // fires onPanelClosed → showKeyboard
         showKeyboard()
     }
@@ -491,6 +562,12 @@ class InfiKeyService : InputMethodService(),
     private fun updateSuggestions() {
         syncCaps() // keep the shift indicator honest on every key event
         val bar = suggestionBar ?: return
+        if (inputLogic.literal) { // password/PIN fields predict nothing
+            bar.showSuggestions(emptyList())
+            bar.showContextChip(null)
+            contextChips = emptyList()
+            return
+        }
         val word = inputLogic.composingText()
         val list = Global.suggestions.suggest(word, inputLogic.previousWord(), 3)
         bar.showSuggestions(list)
@@ -597,8 +674,10 @@ class InfiKeyService : InputMethodService(),
     }
 
     override fun onSuggestion(word: String) {
+        panelInput()?.let { insertInto(it, "$word "); return }
         inputLogic.acceptSuggestion(word)
-        Global.suggestions.learn(word)
+        // incognito fields never learn (the accept itself also skips storing)
+        if (!inputLogic.incognito) Global.suggestions.learn(word)
         updateSuggestions()
     }
 
