@@ -3,9 +3,11 @@ package com.infikey.view
 import android.content.Context
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
 import android.os.VibrationEffect
@@ -289,6 +291,7 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun computeKeyRects(w: Int, h: Int) {
         keyRects.clear()
+        keyShapePath = null // geometry changed — the idle-aurora shape rebuilds on next draw
         val l = layout ?: return
         val d = resources.displayMetrics.density
         gap = d * 4f
@@ -376,7 +379,7 @@ class KeyboardView(context: Context) : View(context) {
         }
 
         drawGlideTrail(canvas, d)
-        drawIdleGlow(canvas, radius, d)
+        drawIdleAurora(canvas, radius, d)
     }
 
     /** Fading accent stroke following the glide path (#3). */
@@ -390,18 +393,49 @@ class KeyboardView(context: Context) : View(context) {
         canvas.drawPath(path, trailPaint)
     }
 
-    /** Idle delight (#82): keys breathe light while you think (skipped in saver). */
-    private fun drawIdleGlow(canvas: Canvas, radius: Float, d: Float) {
-        if (!prefs.idleEasterEgg || powerSave || glideMode) return
+    /** Idle delight (#82) — replaces the old flat breathing glow with an
+     *  "aurora" drift that fits the Obsidian Aurora theme: one violet→mint
+     *  gradient band travels diagonally across the keyboard, clipped to the
+     *  key shapes so keys catch the light as it passes (the keyboard
+     *  backlight-wave look). Cached shader + matrix + combined key path keep
+     *  every frame allocation-free. Paused in power saver and while gliding. */
+    private val auroraPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val auroraMatrix = android.graphics.Matrix()
+    private var auroraShader: LinearGradient? = null
+    private var auroraAccent = 0
+    private var keyShapePath: Path? = null
+
+    private fun drawIdleAurora(canvas: Canvas, radius: Float, d: Float) {
+        if (!prefs.idleEasterEgg || powerSave || glideMode || keyRects.isEmpty()) return
         val idleMs = System.currentTimeMillis() - lastTouchAt
         if (idleMs < 4000) return
-        val breathe = ((idleMs % 2400) / 2400f)
-        val pulse = 0.5f - 0.5f * kotlin.math.cos(breathe * 2f * Math.PI.toFloat())
-        shadowPaint.color = withAlpha(theme.accent, (0.10f + 0.10f * pulse))
-        shadowPaint.maskFilter = blur(d * 10f)
-        fullRect.set(0f, 0f, width.toFloat(), height.toFloat())
-        canvas.drawRoundRect(fullRect, radius, radius, shadowPaint)
-        shadowPaint.maskFilter = blur(d * 3f)
+        val w = width.toFloat(); val h = height.toFloat()
+        val shape = keyShapePath ?: Path().also {
+            for ((rect, _) in keyRects) it.addRoundRect(rect, radius, radius, Path.Direction.CW)
+            keyShapePath = it
+        }
+        if (auroraShader == null || auroraAccent != theme.accent) {
+            val band = w * 0.55f
+            auroraShader = LinearGradient(
+                -band, 0f, band, h,
+                intArrayOf(
+                    withAlpha(theme.accent, 0), withAlpha(theme.accent, 88),
+                    withAlpha(theme.accent2, 88), withAlpha(theme.accent2, 0)
+                ),
+                null, Shader.TileMode.CLAMP
+            )
+            auroraPaint.shader = auroraShader
+            auroraAccent = theme.accent
+        }
+        // one sweep every 6 s, crossing the whole keyboard
+        val travel = (((idleMs % 6000) / 6000f) - 0.5f) * (w + h)
+        auroraMatrix.reset()
+        auroraMatrix.setTranslate(travel, 0f)
+        auroraShader?.setLocalMatrix(auroraMatrix)
+        canvas.save()
+        canvas.clipPath(shape)
+        canvas.drawRect(0f, 0f, w, h, auroraPaint)
+        canvas.restore()
         postInvalidateOnAnimation()
     }
 
