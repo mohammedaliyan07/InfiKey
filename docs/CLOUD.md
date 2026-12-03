@@ -88,5 +88,5 @@ offline during the day and flip to cloud only when you want it.
 ## Privacy
 
 Text is sent over the network **only** when you actually use a cloud endpoint — every
-request is recorded in the AI transparency log (feature 57), and apps on your **safe-app
-list** (feature 58) are never read at all. Details in [PRIVACY.md](PRIVACY.md).
+request is recorded in the AI transparency log (feature 53), and apps on your **safe-app
+list** (feature 54) are never read at all. Details in [PRIVACY.md](PRIVACY.md).
