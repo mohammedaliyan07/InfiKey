@@ -24,6 +24,10 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
     @Volatile
     var incognito: Boolean = false
 
+    /** Password/PIN fields: type exactly what was tapped, with no composing or correction. */
+    @Volatile
+    var literal: Boolean = false
+
     /** #45 — script of the last committed word (layout id or null). */
     var lastScriptHint: String? = null
 
@@ -146,7 +150,11 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
 
     /** A letter key was pressed. */
     fun appendLetter(c: String) {
-        if (ic == null) return
+        val conn = ic ?: return
+        if (literal) { // password fields: no composing region, no correction
+            conn.commitText(c, 1)
+            return
+        }
         resyncStale() // a wiped field must not resurrect the last message
         if (composing.length >= MAX_COMPOSING) {
             finishComposing()
@@ -177,12 +185,15 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
             ic?.commitText(replacement, 1)
             return
         }
-        // autocorrect runs a dictionary scan — do it once, not twice
-        val fixed = if (prefs.autoCorrect) suggestions.correct(raw) else null
+        // autocorrect runs a dictionary scan — do it once, not twice;
+        // punctuation is set aside first so "'don't,'" keeps its quotes+comma
+        val word = TextRules.splitWord(raw)
+        val fixed = if (!literal && !translitActive() && prefs.autoCorrect && TextRules.isCorrectable(word.core))
+            suggestions.correct(word.core)?.let { TextRules.matchCase(word.core, it) } else null
+        val core = fixed ?: word.core
         val final = when {
             translitActive() -> Transliteration.translate(raw, prefs.translitLang)
-            fixed != null -> fixed
-            else -> raw
+            else -> word.lead + core + word.trail
         }
         // The field displays either the raw composing text or (translit) its
         // preview. End the region, remove exactly what it showed, then commit
@@ -194,16 +205,17 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
         val shown = conn.getTextBeforeCursor(inField.length, 0)?.toString().orEmpty()
         if (shown == inField) conn.deleteSurroundingText(inField.length, 0)
         ic?.commitText(final, 1)
-        commitToHistory(final)
+        commitToHistory(if (translitActive()) TextRules.splitWord(final).core else core)
         composing.clear()
         if (replacement.isNotEmpty()) ic?.commitText(replacement, 1)
     }
 
-    /** Double-space period: swaps the space the first tap inserted for ". ". */
+    /** Double-space period: swaps the space the first tap inserted for ". ".
+     *  Only after a word-ish char — "( " and ". " must not become ".( "/ "..". */
     fun commitPeriod() {
         val conn = ic ?: return
-        val before = conn.getTextBeforeCursor(1, 0)?.toString().orEmpty()
-        if (before == " ") conn.deleteSurroundingText(1, 0)
+        val before = conn.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+        if (before == " " || TextRules.doubleSpaceApplies(before)) conn.deleteSurroundingText(1, 0)
         conn.commitText(". ", 1)
     }
 
@@ -215,6 +227,7 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
             setComposing(composing.toString()) // keep the translit preview, not raw latin
             return
         }
+        if (deleteSelection(conn)) return
         val before = conn.getTextBeforeCursor(12, 0)?.toString() ?: ""
         if (before.isEmpty()) return
         // safe grapheme delete (#19): emoji / Indic clusters stay whole when on
@@ -223,6 +236,15 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
         val count = n.coerceAtMost(before.length)
         pushUndo(before.takeLast(count)) // plain backspace feeds the undo stack too (#9)
         conn.deleteSurroundingText(count, 0)
+    }
+
+    /** Selected text is deleted whole — backwards delete never splits it. */
+    private fun deleteSelection(conn: InputConnection): Boolean {
+        val selected = conn.getSelectedText(0)
+        if (selected.isNullOrEmpty()) return false
+        pushUndo(selected.toString())
+        conn.commitText("", 1)
+        return true
     }
 
     fun deleteWord() {
@@ -234,6 +256,7 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
             conn.setComposingText("", 1)
             return
         }
+        if (deleteSelection(conn)) return
         val before = conn.getTextBeforeCursor(80, 0) ?: ""
         val trimmed = before.trimEnd()
         val cut = before.length - trimmed.length // trailing spaces to remove
@@ -295,11 +318,12 @@ class InputLogic(private val prefs: Prefs, private val suggestions: SuggestionEn
         val template = prefs.readMacros()[raw] ?: return false
         // #47 — {{name}}/{{email}}/{{phone}}/{{address}}/{{date}}/{{time}} resolve
         // from saved facts; unknown placeholders pass through untouched.
-        val expanded = template.replace(Regex("\\{\\{(\\w+)}}")) { m ->
-            when (m.groupValues[1].lowercase()) {
+        val expanded = template.replace(Regex("\\{\\{(\\w+)}}")) { match ->
+            val key = match.groupValues[1].lowercase()
+            when (key) {
                 "date" -> java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.ENGLISH).format(java.util.Date())
                 "time" -> java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
-                else -> prefs.facts()[m.groupValues[1].lowercase()] ?: m.value
+                else -> prefs.facts()[key] ?: match.value
             }
         }
         composing.clear()
