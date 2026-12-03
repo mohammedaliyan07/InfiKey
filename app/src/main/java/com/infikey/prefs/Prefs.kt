@@ -27,10 +27,6 @@ class Prefs(context: Context) {
         get() = sp.getFloat("bg_dim", 0.45f)
         set(v) = sp.edit().putFloat("bg_dim", v).apply()
 
-    var keyHeightDp: Int
-        get() = sp.getInt("key_height", 52)
-        set(v) = sp.edit().putInt("key_height", v).apply()
-
     var borderRadiusDp: Int
         get() = sp.getInt("border_radius", 16)
         set(v) = sp.edit().putInt("border_radius", v).apply()
@@ -80,10 +76,6 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("clipboard_history", true)
         set(v) = sp.edit().putBoolean("clipboard_history", v).apply()
 
-    var elderMode: Boolean
-        get() = sp.getBoolean("elder_mode", false)
-        set(v) = sp.edit().putBoolean("elder_mode", v).apply()
-
     var translitLang: String   // "" = off, else hi/bn/ta/te/kn/ml/gu/pa
         get() = sp.getString("translit_lang", "") ?: ""
         set(v) = sp.edit().putString("translit_lang", v).apply()
@@ -98,10 +90,6 @@ class Prefs(context: Context) {
     var activeLayoutId: String
         get() = sp.getString("active_layout", "latin_qwerty") ?: "latin_qwerty"
         set(v) = sp.edit().putString("active_layout", v).apply()
-
-    var perAppAuto: Boolean
-        get() = sp.getBoolean("per_app_auto", true)
-        set(v) = sp.edit().putBoolean("per_app_auto", v).apply()
 
     // ---- AI ----
     var aiMode: String   // auto | cloud | offline
@@ -149,7 +137,7 @@ class Prefs(context: Context) {
         get() = sp.getStringSet("theme_codes", emptySet())?.toMutableSet() ?: mutableSetOf()
         set(v) = sp.edit().putStringSet("theme_codes", v).apply()
 
-    // ---- Feature toggles (all 85) ----
+    // ---- Feature toggles (all 82) ----
     /**
      * Central resolver: a registry id always maps to the REAL control behind
      * that feature — the typed accessor when one exists (so the dedicated
@@ -157,7 +145,7 @@ class Prefs(context: Context) {
      * feat_<id> flag. The default comes from the registry so features marked
      * default=false are actually OFF on first run — callers passing default=true
      * used to enable them behind the Features tab's back (offline_mode,
-     * selection_mode, trackpad… were all silently on).
+     * selection_mode… were all silently on).
      */
     fun feature(id: String, default: Boolean = Features.byId(id)?.default ?: true): Boolean = when (id) {
         "glide" -> glideEnabled
@@ -168,11 +156,8 @@ class Prefs(context: Context) {
         "haptics_f" -> haptics
         "key_sound" -> keySound
         "one_handed" -> oneHanded != "off"
-        "key_height" -> sp.getBoolean("feat_key_height", true)
         "clipboard_history" -> clipboardHistoryEnabled
-        "elder_mode" -> elderMode
         "translit" -> translitLang.isNotEmpty()
-        "per_app_lang" -> perAppAuto
         "auto_emoji" -> autoEmoji
         "idle_egg" -> idleEasterEgg
         "shape_gestures" -> shapeGestures
@@ -192,9 +177,7 @@ class Prefs(context: Context) {
             "key_sound" -> keySound = v
             "one_handed" -> oneHanded = if (v) "right" else "off"
             "clipboard_history" -> clipboardHistoryEnabled = v
-            "elder_mode" -> elderMode = v
             "translit" -> if (v) { if (translitLang.isEmpty()) translitLang = "hi" } else translitLang = ""
-            "per_app_lang" -> perAppAuto = v
             "auto_emoji" -> autoEmoji = v
             "idle_egg" -> idleEasterEgg = v
             "shape_gestures" -> shapeGestures = v
