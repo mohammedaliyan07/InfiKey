@@ -21,7 +21,7 @@ import kotlin.math.abs
 /**
  * The InfiKey keyboard surface: neumorphic rounded keys drawn on a Canvas,
  * long-press popups, glide tracking, swipe gestures, background image with
- * dim/blur, one-handed mode and elder-mode scaling. No XML involved.
+ * dim/blur and one-handed mode. No XML involved.
  */
 class KeyboardView(context: Context) : View(context) {
 
@@ -114,9 +114,9 @@ class KeyboardView(context: Context) : View(context) {
     // shape gestures (#74) — sampled touch path, classified on lift
     private val shapePoints = mutableListOf<Pair<Float, Float>>()
 
-    // spacebar trackpad (#13) — continuous slide moves the caret
-    private var trackpadLastX = Float.NaN
-    private var trackpadAccum = 0f
+    // spacebar slide (#12) — continuous slide moves the caret
+    private var slideLastX = Float.NaN
+    private var slideAccum = 0f
 
     // swipe-to-delete (#23) — slide left on backspace wipes word after word
     private var backspaceLastX = Float.NaN
@@ -132,19 +132,10 @@ class KeyboardView(context: Context) : View(context) {
             return when {
                 // swipe down anywhere → hide keyboard
                 dy > 120 && abs(dy) > abs(dx) * 1.6f -> { callbacks?.onHideRequest(); true }
-                // swipe up on space → switch language (#24)
-                dy < -120 && abs(dy) > abs(dx) * 1.2f && spaceUnder(e1) -> {
-                    callbacks?.onKey("globe", com.infikey.layout.KeyAction.GLOBE); true
-                }
                 // horizontal swipes on space / delete handled via active key at fling start
                 else -> horizontalGesture(e1, dx)
             }
         }
-
-        private fun spaceUnder(e1: MotionEvent): Boolean =
-            prefs.feature("swipe_space_lang") &&
-                keyRects.firstOrNull { it.first.contains(e1.x, e1.y) }?.second?.action ==
-                com.infikey.layout.KeyAction.SPACE
 
         private fun horizontalGesture(e1: MotionEvent, dx: Float): Boolean {
             val k = keyRects.firstOrNull { it.first.contains(e1.x, e1.y) }?.second
@@ -273,7 +264,7 @@ class KeyboardView(context: Context) : View(context) {
         // measured without row gaps and keys drawn a few dp too flat
         gap = d * 4f
         val rows = layout?.main?.size ?: 4
-        val rowH = prefs.keyHeightDp * d * (if (prefs.elderMode) 1.18f else 1f)
+        val rowH = d * 52f
         val h = (rows * rowH + (rows + 1) * gap + d * 8).toInt()
         setMeasuredDimension(w, h.coerceAtMost((d * 420).toInt()))
     }
@@ -357,8 +348,7 @@ class KeyboardView(context: Context) : View(context) {
 
             // label
             textPaint.color = theme.text
-            val scale = if (prefs.elderMode) 1.15f else 1f
-            textPaint.textSize = (if (special) d * 14f else d * 21f) * scale
+            textPaint.textSize = if (special) d * 14f else d * 21f
             val label = displayLabel(key)
             val cx = rect.centerX()
             // true vertical centering: ascent is negative, descent positive,
@@ -492,8 +482,8 @@ class KeyboardView(context: Context) : View(context) {
                 trailPoints.clear()
                 shapePoints.clear()
                 shapePoints.add(event.x to event.y)
-                trackpadLastX = event.x
-                trackpadAccum = 0f
+                slideLastX = event.x
+                slideAccum = 0f
                 activeKey?.let { ripple(it); haptic(); if (prefs.keySound) click() }
                 backspaceLastX = event.x
                 backspaceAccum = 0f
@@ -534,24 +524,23 @@ class KeyboardView(context: Context) : View(context) {
                     ) > 8)
                 ) trailPoints.add(event.x to event.y)
                 if (shapePoints.size < 64) shapePoints.add(event.x to event.y)
-                // spacebar slide (#12 basic caret move, #13 trackpad = fine step)
+                // spacebar slide (#12): sliding on space moves the caret
                 if (activeKey?.action == com.infikey.layout.KeyAction.SPACE &&
-                    !trackpadLastX.isNaN()
+                    !slideLastX.isNaN()
                 ) {
-                    trackpadAccum += event.x - trackpadLastX
-                    trackpadLastX = event.x
-                    val fine = prefs.feature("trackpad")
-                    if (fine || prefs.feature("cursor_drag")) {
-                        val step = resources.displayMetrics.density * (if (fine) 12f else 34f)
-                        while (trackpadAccum > step) {
+                    slideAccum += event.x - slideLastX
+                    slideLastX = event.x
+                    if (prefs.feature("cursor_drag")) {
+                        val step = resources.displayMetrics.density * 34f
+                        while (slideAccum > step) {
                             callbacks?.onKey("cursor_right", com.infikey.layout.KeyAction.NONE)
-                            trackpadAccum -= step
+                            slideAccum -= step
                         }
-                        while (trackpadAccum < -step) {
+                        while (slideAccum < -step) {
                             callbacks?.onKey("cursor_left", com.infikey.layout.KeyAction.NONE)
-                            trackpadAccum += step
+                            slideAccum += step
                         }
-                    } else trackpadAccum = 0f
+                    } else slideAccum = 0f
                 }
                 // swipe-to-delete (#23): slide left on backspace wipes fast
                 if (activeKey?.action == com.infikey.layout.KeyAction.BACKSPACE &&
