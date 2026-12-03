@@ -14,7 +14,6 @@ import com.infikey.ai.AiRouter
 import com.infikey.ai.GenOptions
 import com.infikey.ai.RewriteStyles
 import com.infikey.ime.UnicodeStyles
-import com.infikey.theme.ThemeEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,12 +40,17 @@ class AiPanel(context: Context) : LinearLayout(context) {
 
     var callbacks: Callbacks? = null
 
-    private val theme get() = ThemeEngine(context).current()
+    private val theme get() = Global.themes.current()
     private val prefs = Global.prefs
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val d = resources.displayMetrics.density
 
     private var activeJob: Job? = null
+
+    /** Non-null while Compose is open; the keyboard types into it. */
+    var composeInput: android.widget.EditText? = null
+        private set
+    private val composeBox = LinearLayout(context)
 
     private val status = TextView(context)
     private val output = TextView(context)
@@ -86,11 +90,13 @@ class AiPanel(context: Context) : LinearLayout(context) {
         header.addView(close)
         addView(header)
 
-        // action chips
+        // action chips — each row scrolls sideways so no chip is cut off
         actionGrid.orientation = HORIZONTAL
-        addView(actionGrid)
-        addView(toneRow)
-        addView(variantRow)
+        addView(scrolling(actionGrid))
+        addView(scrolling(toneRow))
+        addView(scrolling(variantRow))
+        composeBox.orientation = VERTICAL
+        addView(composeBox)
 
         // output box
         outputScroll.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, (140 * d).toInt())
@@ -141,6 +147,11 @@ class AiPanel(context: Context) : LinearLayout(context) {
 
     // ---- UI helpers ----
 
+    private fun scrolling(row: LinearLayout) = android.widget.HorizontalScrollView(context).apply {
+        isHorizontalScrollBarEnabled = false
+        addView(row)
+    }
+
     private fun chip(label: String, accent: Boolean = false, onTap: () -> Unit) = TextView(context).apply {
         text = label
         textSize = 13f
@@ -183,6 +194,8 @@ class AiPanel(context: Context) : LinearLayout(context) {
         actionGrid.removeAllViews()
         toneRow.removeAllViews()
         variantRow.removeAllViews()
+        composeBox.removeAllViews()
+        composeInput = null // keys go back to the app's field
         output.text = ""
         lastResult = ""
         outputScroll.visibility = GONE
@@ -232,7 +245,7 @@ class AiPanel(context: Context) : LinearLayout(context) {
 
     private fun showCompose() {
         clearDynamic()
-        actionGrid.addView(TextView(context).apply {
+        composeBox.addView(TextView(context).apply {
             text = "What should InfiKey write?"
             textSize = 14f; setTextColor(theme.text)
             setPadding(0, (8 * d).toInt(), 0, (8 * d).toInt())
@@ -246,13 +259,20 @@ class AiPanel(context: Context) : LinearLayout(context) {
             background = GradientDrawable().apply { cornerRadius = 12 * d; setColor(theme.key) }
             setPadding((10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt())
         }
-        actionGrid.addView(input, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        // the IME's own keys fill this box (InfiKeyService routes typing here);
+        // the system keyboard must not pop over our own
+        input.showSoftInputOnFocus = false
+        composeBox.addView(input, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        composeInput = input
+        input.requestFocus()
         actionGrid.addView(chip("⚡ Generate", accent = true) {
             val what = input.text.toString().trim()
             if (what.isNotBlank()) {
                 // Style DNA (#51) only shapes output while its toggle is on
                 val dna = if (prefs.feature("style_dna")) prefs.readStyleDna()
                     else com.infikey.ai.StyleDna.DEFAULT
+                composeBox.removeAllViews()
+                composeInput = null // keys go back to the app while the result streams
                 runTask(AiPrompts.compose(what, selectedTone, fieldHint(), dna))
             }
         })
@@ -301,6 +321,7 @@ class AiPanel(context: Context) : LinearLayout(context) {
         activeJob = scope.launch {
             busy.visibility = VISIBLE
             runCatching {
+                Global.router.ensureLoaded()
                 Global.router.chat(
                     AiRouter.Tier.DEEP, AiPrompts.rewrite(text, styles.map { it.label }),
                     GenOptions(maxTokens = 500)
@@ -318,6 +339,7 @@ class AiPanel(context: Context) : LinearLayout(context) {
         activeJob = scope.launch {
             busy.visibility = VISIBLE
             runCatching {
+                Global.router.ensureLoaded()
                 Global.router.chat(
                     AiRouter.Tier.FAST, AiPrompts.replyChips(context, "the user's language"),
                     GenOptions(maxTokens = 120)
@@ -330,20 +352,30 @@ class AiPanel(context: Context) : LinearLayout(context) {
     }
 
     private fun runTask(messages: List<com.infikey.ai.ChatMessage>) {
-        if (Global.router.engineFor(AiRouter.Tier.FAST) == null &&
-            Global.router.engineFor(AiRouter.Tier.DEEP) == null) {
-            toast("No AI loaded — open ⚙ → AI model")
-            return
-        }
         beginGeneration()
         activeJob = scope.launch {
             busy.visibility = VISIBLE
+            runCatching { Global.router.ensureLoaded() } // saved model returns after an IME restart
+            refreshStatus()
+            if (Global.router.engineFor(AiRouter.Tier.FAST) == null &&
+                Global.router.engineFor(AiRouter.Tier.DEEP) == null) {
+                busy.visibility = GONE
+                toast("No AI loaded — open ⚙ → AI model")
+                return@launch
+            }
             outputScroll.visibility = VISIBLE
             output.text = ""
+            val job = coroutineContext[Job]
             runCatching {
                 Global.router.streamChat(messages, selectedTone, fieldHint()) { partial ->
-                    output.text = partial
-                    outputScroll.post { outputScroll.fullScroll(android.view.View.FOCUS_DOWN) }
+                    // tokens arrive on a worker thread; views are main-thread only —
+                    // setting output.text directly crashed the whole IME mid-stream
+                    output.post {
+                        if (job?.isCancelled != true) {
+                            output.text = partial
+                            outputScroll.fullScroll(android.view.View.FOCUS_DOWN)
+                        }
+                    }
                 }
             }.onSuccess {
                 busy.visibility = GONE
