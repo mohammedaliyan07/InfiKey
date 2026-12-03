@@ -98,7 +98,7 @@ object Features {
         FeatureDef("font_import", "Import any .ttf/.otf", "Fonts from any website, stored locally", Category.LOOK),
         FeatureDef("unicode_styles", "Unicode text styles", "𝐁𝐨𝐥𝐝, 𝓢𝓬𝓻𝓲𝓹𝓽, ᴍᴏɴᴏ… works in any app", Category.LOOK),
         FeatureDef("neumorphic", "Neumorphic key rendering", "Skeuomorphic depth + press glow", Category.LOOK),
-        FeatureDef("idle_egg", "Idle glow easter egg", "Keys breathe light when you pause", Category.LOOK, default = true),
+        FeatureDef("idle_egg", "Idle aurora", "A soft light band sweeps the keys while you pause", Category.LOOK, default = true),
 
         // ---- Clipboard & history (73–78) ----
         FeatureDef("clipboard_history", "Clipboard history", "Last 20 snippets, searchable", Category.CLIPBOARD),
