@@ -419,8 +419,8 @@ class KeyboardView(context: Context) : View(context) {
             auroraShader = LinearGradient(
                 -band, 0f, band, h,
                 intArrayOf(
-                    withAlpha(theme.accent, 0), withAlpha(theme.accent, 88),
-                    withAlpha(theme.accent2, 88), withAlpha(theme.accent2, 0)
+                    withAlpha(theme.accent, 0f), withAlpha(theme.accent, 88 / 255f),
+                    withAlpha(theme.accent2, 88 / 255f), withAlpha(theme.accent2, 0f)
                 ),
                 null, Shader.TileMode.CLAMP
             )
